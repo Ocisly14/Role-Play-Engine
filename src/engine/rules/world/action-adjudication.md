@@ -67,6 +67,7 @@ result to settle. Closing an action's clock does not itself create a world event
   this attempt changed, exposed or failed to accomplish. State world facts,
   not a personal account of what the actor saw, heard, learned or concluded,
   consistent with the roll when there was one.
+- An action being ended is over this minute: its outcome, and any occurrence that shows it, say it as finished — what was done and the state it left — never a picture of it still under way ("she reads the letter to the last line; it is still open in her hand", not "she reads it line by line").
 - `mode: "pure_speech"` — an unchecked action that is only its words; code delivers the words verbatim. It carries no outcome; the words arrive in its `speech:true` occurrence.
 - `mode: "no_change"` — an unchecked action without words that leaves no new objective result. It carries only `actionId` and `mode`, and sources no state changes and no occurrences.
 - Every `outcome` decision needs a non-speech occurrence for the perceptible

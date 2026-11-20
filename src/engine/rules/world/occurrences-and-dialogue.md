@@ -20,7 +20,7 @@ Every occurrence has:
   `glimpse` / `none`, hearing `clear` / `muffled` / `faint` / `none` (see
   `perception.md`), never both `none`;
 - `content`: an objective third-person description, required when
-  `speech:false` and optional when `speech:true`.
+  `speech:false` and optional when `speech:true`. An action being ended is over this minute: its outcome, and any occurrence that shows it, say it as finished — what was done and the state it left — never a picture of it still under way ("she reads the letter to the last line; it is still open in her hand", not "she reads it line by line").
 
 It may also identify `targetIds` and `sanityChecks` where the schema calls for
 them. The actor and location are derived from the cited action. `sight` and

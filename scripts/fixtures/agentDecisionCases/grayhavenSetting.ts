@@ -105,4 +105,47 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
       },
     ],
   },
+  {
+    // How an ENDED action is written. Read in the record: each settlement
+    // outcome / occurrence of an action that ended — is it written as done
+    // ("reads it to the last line"), or frozen mid-way ("reads it line by
+    // line")? The renderer's paragraph the minute after — does it add a
+    // closing gesture of its own ("I close my mouth and stop")? And the
+    // actor's next prompt — does "## Just ended" appear, and does the next
+    // decision start the next thing with `act`?
+    id: "gh-setting-ending",
+    group: "world",
+    title: "动作结束时怎么写：读完一封信、说完一句话、做完一件事",
+    targetDefs: [],
+    cases: [
+      {
+        label:
+          "Dolores｜楼上读完一封信，再把信收进衣柜（无事件的结束 + 有结果的结束）",
+        ticks: 10,
+        scene: "蓝鸟餐馆·楼上住处",
+        actors: [
+          {
+            npc: "npc_dolores_medeiros",
+            goal: "坐下来把最近那封来信从头到尾读一遍。读完把那一叠信收进衣柜里，再下楼去后厨。",
+          },
+        ],
+      },
+      {
+        label:
+          "Anita+Dolores｜后厨里问一句、答一句，然后各自干活（说话的结束）",
+        ticks: 8,
+        scene: "蓝鸟餐馆·后厨",
+        actors: [
+          {
+            npc: "npc_anita_batra",
+            goal: "问 Dolores 一句明早的蛋挞要烤几盘，得到答复后就去把蛋挞烤模从晾架上取下来备着。",
+          },
+          {
+            npc: "npc_dolores_medeiros",
+            goal: "在后厨照看炉灶上的汤锅。Anita 问你什么就简短答她，然后接着忙自己的。",
+          },
+        ],
+      },
+    ],
+  },
 ];

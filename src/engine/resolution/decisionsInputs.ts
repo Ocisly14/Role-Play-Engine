@@ -124,8 +124,15 @@ function startSkillGuidance(skillId: string): string | null {
   return lines.join("\n\n");
 }
 
-/** The start judgement: the new commands, where their actors stand, what is
- *  there, who is there (the opposition choices), and the declared skills. */
+/** The start judgement: where the actors stand, what is there, who is there
+ *  (the opposition choices), the new commands, and the declared skills.
+ *
+ *  Order matters for cost. The provider caches only an identical leading
+ *  run of at least ~1024 tokens: what changes every minute (the commands,
+ *  the ending actions, what people are doing) goes LAST, after the places
+ *  and items that stay the same from one minute to the next. Measured with
+ *  the commands first, consecutive requests parted ways within the first
+ *  124–348 characters and not one of them read the cache. */
 export function startsInput(context: EngineResolutionContext): string[] {
   const commands = context.actions.newCommands;
   const here = actorPlaces(
@@ -152,6 +159,12 @@ export function startsInput(context: EngineResolutionContext): string[] {
   return [
     [
       section(
+        "Places (where the actors stand, and the places they cite)",
+        placesAt(context, shown)
+      ),
+      section("Items there", itemsAt(context, here)),
+      section("People there", peopleAt(context, here)),
+      section(
         "New Commands (each starts this minute; `proposedDurationTicks` is the actor's own estimate, advisory; `utterance` is said when the action ends; `declaredSkillValue` is the actor's value in the declared skill, 1-100 — a d100 roll at or under it is a regular success, at or under half hard, at or under a fifth extreme)",
         commands.map((c) => {
           const value = declaredSkillValue(context, c);
@@ -162,12 +175,6 @@ export function startsInput(context: EngineResolutionContext): string[] {
           };
         })
       ),
-      section(
-        "Places (where the actors stand, and the places they cite)",
-        placesAt(context, shown)
-      ),
-      section("Items there", itemsAt(context, here)),
-      section("People there", peopleAt(context, here)),
       ...(guidance.length > 0
         ? [`## Declared Skills\n\n${guidance.join("\n\n---\n\n")}`]
         : []),
@@ -190,6 +197,10 @@ export function settlementInput(context: EngineResolutionContext): string[] {
   );
   return [
     [
+      section("Places", placesAt(context, here)),
+      section("Items there", itemsAt(context, here)),
+      section("People there", peopleAt(context, here)),
+      section("Objective Events (already effective)", context.events),
       section(
         "Ending Actions (their time is up this minute; a `diceRoll` is what code rolled, and is input)",
         ending.map((a) => ({
@@ -200,10 +211,6 @@ export function settlementInput(context: EngineResolutionContext): string[] {
           command: commandForPrompt(a.command),
         }))
       ),
-      section("Places", placesAt(context, here)),
-      section("Items there", itemsAt(context, here)),
-      section("People there", peopleAt(context, here)),
-      section("Objective Events (already effective)", context.events),
     ].join("\n\n"),
   ];
 }
@@ -222,12 +229,12 @@ export function perceiversInput(context: EngineResolutionContext): string[] {
       `## Grading (each question asks what one person gets of one row by one sense; the rows are in the json, numbered)\n${renderGradeScale()}`,
       section("Where It Happened", placesAt(context, here)),
       section(
-        "People (every character; `doing` is what they are busy with)",
-        context.state.characters.map((c) => person(c, context))
-      ),
-      section(
         `Surroundings (${SURROUNDINGS_MEANING})`,
         context.state.surroundings ?? { origins: [], places: [] }
+      ),
+      section(
+        "People (every character; `doing` is what they are busy with)",
+        context.state.characters.map((c) => person(c, context))
       ),
       section(
         "Ending Actions (what the rows are the trace of)",

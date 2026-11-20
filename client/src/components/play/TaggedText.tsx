@@ -1,8 +1,8 @@
 import type React from "react";
 import type { LabelLookup } from "./playConstants";
 
-/** `[tag]` citation tokens in a rendered paragraph. */
-const CITATION = /\[([^[\]\s]+)\]/g;
+/** The narrator writes each citation after the entity's name in the prose. */
+const CITATION = /[ \t]*\[[^[\]\s]+\]/g;
 /** `@[handle]` mention tokens in typed action text. */
 const MENTION = /@\[([^[\]\s]+)\]/g;
 
@@ -25,28 +25,8 @@ function splitBy(
   return out;
 }
 
-/** A paragraph whose `[tag]` tokens render as small grey chips (with the
- *  tag's label when one is known). */
-export function TaggedText({
-  text,
-  labelOf,
-}: {
-  text: string;
-  labelOf: LabelLookup;
-}) {
-  return (
-    <>
-      {splitBy(text, CITATION, (tag, key) => (
-        <span
-          key={key}
-          title={tag}
-          className="inline-block mx-0.5 px-1.5 py-0 rounded bg-gray-200 text-gray-600 text-xs align-baseline"
-        >
-          {labelOf(tag) ?? tag}
-        </span>
-      ))}
-    </>
-  );
+export function perceptionProse(text: string): string {
+  return text.replace(CITATION, "");
 }
 
 /** Action text with `@[handle]` shown as `@label`. */

@@ -27,21 +27,29 @@ const KIND_TEXT: Record<MentionLabel["kind"], string> = {
   scene: "地",
 };
 
-/** 行动: free text with an `@` picker that inserts `@[handle]` tokens, a
- *  preview with labels substituted, and an optional skill. */
+const field =
+  "h-9 min-h-0 w-full min-w-0 rounded border border-solid border-gray-300 bg-white px-2 py-1.5 text-sm text-gray-900 focus:ring-2 focus:ring-blue-500";
+const caption = "mb-1 block text-xs font-medium text-gray-600";
+
 export function ActInput({
   mentions,
   skillValues,
   busy,
+  canSubmit,
   labelOf,
   onCommand,
 }: {
   mentions: MentionLabel[];
   skillValues: Record<string, number>;
   busy: boolean;
+  canSubmit: boolean;
   labelOf: LabelLookup;
   onCommand: (input: PlayerInput) => Promise<boolean>;
 }) {
+  const [target, setTarget] = useState("");
+  const [utterance, setUtterance] = useState("");
+  const [minutes, setMinutes] = useState("");
+  const staleTarget = !!target && !mentions.some((m) => m.handle === target);
   const [text, setText] = useState("");
   const [skillId, setSkillId] = useState("");
   const selectedSkill = Object.hasOwn(skillValues, skillId) ? skillId : "";
@@ -89,14 +97,21 @@ export function ActInput({
 
   async function submit() {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
+    if (!canSubmit || (!trimmed && !utterance.trim()) || busy || staleTarget) return;
     const ok = await onCommand({
       kind: "act",
       text: trimmed,
+      ...(target ? { target } : {}),
+      ...(utterance.trim() ? { utterance: utterance.trim() } : {}),
+      ...(minutes ? { durationMinutes: Number(minutes) } : {}),
       ...(selectedSkill ? { skillId: selectedSkill } : {}),
     });
     if (ok) {
       setText("");
+      setUtterance("");
+      setMinutes("");
+      setSkillId("");
+      setTarget("");
       setPicker(null);
     }
   }
@@ -129,91 +144,149 @@ export function ActInput({
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      void submit();
+      e.currentTarget.form?.requestSubmit();
     }
   }
 
   return (
-    <div className="space-y-1">
-      <div className="text-sm font-medium text-gray-700">行动</div>
-      <div className="relative">
-        <textarea
-          ref={taRef}
-          rows={2}
-          className="w-full border border-gray-300 rounded px-2 py-1 text-sm text-gray-800"
-          placeholder="描述你要做的事，输入 @ 提及在场的人、物、地点（Enter 提交，Shift+Enter 换行）"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            syncPicker(
-              e.target.value,
-              e.target.selectionStart ?? e.target.value.length
-            );
-          }}
-          onKeyDown={onKeyDown}
-          onClick={(e) =>
-            syncPicker(
-              e.currentTarget.value,
-              e.currentTarget.selectionStart ?? e.currentTarget.value.length
-            )
-          }
-          onBlur={() => setTimeout(() => setPicker(null), 150)}
-        />
-        {pickerOpen && (
-          <ul className="absolute z-20 left-0 bottom-full mb-1 w-64 max-h-56 overflow-auto bg-white border border-gray-300 rounded shadow text-sm">
-            {matches.map((m, i) => (
-              <li key={m.handle}>
-                <button
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    choose(m);
-                  }}
-                  className={`w-full text-left px-2 py-1 ${
-                    i === highlight ? "bg-blue-100" : "hover:bg-gray-100"
-                  }`}
-                >
-                  <span className="text-xs text-gray-400 mr-1">
-                    [{KIND_TEXT[m.kind]}]
-                  </span>
-                  {m.label}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      {text.includes("@[") && (
-        <div className="text-xs text-gray-600 bg-gray-50 rounded px-2 py-1">
-          预览：
-          <MentionPreview text={text} labelOf={labelOf} />
-        </div>
-      )}
-      <div className="flex gap-2 items-center">
-        <select
-          className="border border-gray-300 rounded px-2 py-1 text-sm text-gray-800"
-          aria-label="行动技能"
-          value={selectedSkill}
-          onChange={(e) => setSkillId(e.target.value)}
-        >
-          <option value="">技能（可选）</option>
-          {SKILL_DOMAINS.filter((s) => Object.hasOwn(skillValues, s.id)).map(
-            (s) => (
-              <option key={s.id} value={s.id}>
-                {s.label} · {skillValues[s.id]}
-              </option>
-            )
-          )}
-        </select>
-        <button
-          type="button"
-          disabled={busy || !text.trim()}
-          onClick={() => void submit()}
-          className="px-3 py-1 rounded bg-blue-600 text-white text-sm hover:bg-blue-700 disabled:opacity-50"
-        >
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <fieldset disabled={busy} className="min-w-0">
+        <legend className="mb-2 text-sm font-semibold text-gray-800">
           行动
-        </button>
-      </div>
-    </div>
+        </legend>
+        <div className="grid grid-cols-2 items-end gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1.4fr)_minmax(0,1fr)_6rem_auto]">
+          <label>
+            <span className={caption}>目标</span>
+            <select
+              className={field}
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            >
+              <option value="">无特定目标</option>
+              {staleTarget && (
+                <option value={target} disabled>
+                  请重新选择目标
+                </option>
+              )}
+              {mentions.map((m) => (
+                <option key={m.handle} value={m.handle}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="relative">
+            <label>
+              <span className={caption}>做什么</span>
+              <textarea
+                ref={taRef}
+                rows={1}
+                required={!utterance.trim()}
+                className={`${field} block resize-none`}
+                placeholder="描述动作，@ 提及"
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  syncPicker(
+                    e.target.value,
+                    e.target.selectionStart ?? e.target.value.length
+                  );
+                }}
+                onKeyDown={onKeyDown}
+                onClick={(e) =>
+                  syncPicker(
+                    e.currentTarget.value,
+                    e.currentTarget.selectionStart ??
+                      e.currentTarget.value.length
+                  )
+                }
+                onBlur={() => setTimeout(() => setPicker(null), 150)}
+              />
+            </label>
+            {pickerOpen && (
+              <ul className="absolute z-20 left-0 bottom-full mb-1 w-64 max-h-56 overflow-auto bg-white border border-gray-300 rounded shadow text-sm">
+                {matches.map((m, i) => (
+                  <li key={m.handle}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        choose(m);
+                      }}
+                      className={`w-full text-left px-2 py-1 ${
+                        i === highlight ? "bg-blue-100" : "hover:bg-gray-100"
+                      }`}
+                    >
+                      <span className="text-xs text-gray-400 mr-1">
+                        [{KIND_TEXT[m.kind]}]
+                      </span>
+                      {m.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <label>
+            <span className={caption}>说什么（可选）</span>
+            <input
+              className={field}
+              value={utterance}
+              placeholder="角色的原话"
+              onChange={(e) => setUtterance(e.target.value)}
+            />
+          </label>
+          <label>
+            <span className={caption}>技能（可选）</span>
+            <select
+              className={field}
+              value={selectedSkill}
+              onChange={(e) => setSkillId(e.target.value)}
+            >
+              <option value="">不使用</option>
+              {SKILL_DOMAINS.filter((s) =>
+                Object.hasOwn(skillValues, s.id)
+              ).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label} · {skillValues[s.id]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className={caption}>耗时（可选）</span>
+            <input
+              type="number"
+              min={1}
+              max={10080}
+              step={1}
+              className={field}
+              value={minutes}
+              placeholder="分钟"
+              aria-label="预计耗时（分钟）"
+              onChange={(e) => setMinutes(e.target.value)}
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={!canSubmit || busy || (!text.trim() && !utterance.trim()) || staleTarget}
+            className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {canSubmit ? "提交并继续" : "结算中…"}
+          </button>
+        </div>
+        {text.includes("@[") && (
+          <div className="text-xs text-gray-600 bg-gray-50 rounded px-2 py-1">
+            预览：
+            <MentionPreview text={text} labelOf={labelOf} />
+          </div>
+        )}
+      </fieldset>
+    </form>
   );
 }

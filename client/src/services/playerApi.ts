@@ -15,14 +15,27 @@ export interface MentionLabel {
 export type PlayerInput =
   | { kind: "move"; to: string }
   | { kind: "say"; to: string[]; words: string; language?: string }
-  | { kind: "act"; text: string; skillId?: string }
+  | {
+      kind: "act";
+      target?: string;
+      text: string;
+      utterance?: string;
+      skillId?: string;
+      durationMinutes?: number;
+    }
   | { kind: "sleep" };
 
 export type PlayerPending =
   | {
       kind: "decision";
       since: string;
-      reason: "woken" | "failed" | "idle" | "rejected";
+      reason:
+        | "woken"
+        | "failed"
+        | "idle"
+        | "rejected"
+        | "reaction"
+        | "no_reaction";
       rejection?: string;
     }
   | { kind: "consult"; since: string; question: string }
@@ -67,6 +80,8 @@ export interface PlayerView {
   state: {
     characterId: string;
     mode: PlayerMode;
+    manualClock?: "running" | "paused";
+    lastReactionAt?: string;
     pending: PlayerPending | null;
     friendLog: FriendNote[];
     dialogue?: PlayerDialogue[];
@@ -83,6 +98,7 @@ export interface PlayerView {
   } | null;
   perceptions: PlayerPerception[];
   paused: boolean;
+  awaitingReaction?: boolean;
   options: { exits: MentionLabel[]; mentions: MentionLabel[] };
   learnedLanguages: string[];
   skillValues: Record<string, number>;
@@ -204,6 +220,10 @@ export function sendPlayerAdvice(
   text: string
 ): Promise<PlayerView> {
   return playerMutation("post", `${base(sessionId)}/player/advice`, { text });
+}
+
+export function enterManualPlay(sessionId: string): Promise<PlayerView> {
+  return playerMutation("post", `${base(sessionId)}/player/enter`);
 }
 
 export function continuePlayer(sessionId: string): Promise<PlayerView> {

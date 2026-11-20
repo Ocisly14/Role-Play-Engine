@@ -32,6 +32,8 @@ vi.mock("../renderer/index.js", () => ({
 const { NpcActionController } = await import("../npcActionController.js");
 
 const NOW = "1923-04-02T09:05:00";
+const NEXT_MINUTE = "1923-04-02T09:06:00";
+const REACTION_DEADLINE = "1923-04-02T09:07:00";
 
 function makeReport(overrides: Partial<TickReport> = {}): TickReport {
   return {
@@ -111,6 +113,7 @@ function harness(opts: {
   npcDecision?: (ctx: RoleSimContext) => RoleSimDecision;
 }) {
   const actions = opts.actions ?? [];
+  let gameDateTime = NOW;
   let tickHandler: ((r: TickReport) => Promise<void>) | undefined;
   const submitted: ActionCommand[] = [];
   const engine = {
@@ -138,6 +141,7 @@ function harness(opts: {
   const dgsm = {
     getState: () => ({
       npcCharacters: ["p1", "npc_1"].map((id) => ({ id, name: id })),
+      npcRelationshipGraph: {},
     }),
     isNpcAlive: () => true,
     getNpcProfile: (id: string) => ({
@@ -145,11 +149,13 @@ function harness(opts: {
       name: id,
       status: { conditions: [] },
     }),
-    getGameDateTime: () => NOW,
+    getGameDateTime: () => gameDateTime,
     getCharacterPosition: () => ({ type: "scene", sceneId: "SCN_1" }),
     resolveLocationId: (pos: { sceneId: string }) => pos.sceneId,
-    getScene: (id: string) => ({ id, name: id }),
-    getTopology: () => undefined,
+    getScene: (id: string) => (id === "SCN_1" ? { id, name: id } : null),
+    getTopology: () => ({ sceneToRoads: new Map() }),
+    getSceneConditions: () => [],
+    getNpcInventory: () => [],
     getRoad: () => null,
     getRelationship: () => undefined,
   };
@@ -197,6 +203,7 @@ function harness(opts: {
   return {
     fire: (r: TickReport) => {
       if (!tickHandler) throw new Error("tickCompleted handler not registered");
+      gameDateTime = r.gameDateTime;
       return tickHandler(r);
     },
     controller,
@@ -294,7 +301,7 @@ describe("manual mode", () => {
       })
     );
     expect(h.pauses).toEqual([
-      { kind: "decision", since: NOW, reason: "idle" },
+      { kind: "decision", since: NOW, reason: "reaction" },
     ]);
   });
 
@@ -377,6 +384,96 @@ describe("manual mode", () => {
     ]);
     expect(h.agentCallsFor("p1")).toEqual([]);
     expect(h.submittedBy("p1")).toEqual([]);
+  });
+
+  it("lets an NPC react through the engine and pauses on the first response the player perceives", async () => {
+    const h = harness({
+      state: {},
+      actions: [action("action_offer", "p1", "completed")],
+      npcDecision: () => ({
+        ...ACT,
+        description: "I take the cup from the customer.",
+        objectRefs: [{ kind: "character", id: "p1" }],
+        proposedDurationTicks: 1,
+      }),
+    });
+    const offer = occurrence(
+      ["action_offer"],
+      [{ characterId: "npc_1", sight: "clear", hearing: "none" }]
+    );
+    offer.participants = [{ characterId: "npc_1", role: "target" }];
+    await h.fire(
+      makeReport({
+        occurrences: [offer],
+        transitions: [transition("action_offer", "completed")],
+      })
+    );
+
+    expect(h.pauses).toEqual([]);
+    expect(h.state().reactionWait).toEqual({
+      characterIds: ["npc_1"],
+      until: REACTION_DEADLINE,
+    });
+    const [reply] = h.submittedBy("npc_1");
+    expect(reply?.description).toBe("I take the cup from the customer.");
+
+    const accepted = occurrence(
+      [`action_${reply.commandId}`],
+      [{ characterId: "p1", sight: "clear", hearing: "none" }]
+    );
+    await h.fire(
+      makeReport({ gameDateTime: NEXT_MINUTE, occurrences: [accepted] })
+    );
+
+    expect(buildPerceivedBundle).toHaveBeenCalledWith(
+      expect.objectContaining({ npcId: "p1", occurrencesForNpc: [accepted] })
+    );
+    expect(h.onPerception).toHaveBeenCalledWith(
+      expect.objectContaining({ npcId: "p1", gameDateTime: NEXT_MINUTE })
+    );
+    expect(h.pauses).toEqual([
+      { kind: "decision", since: NEXT_MINUTE, reason: "reaction" },
+    ]);
+    expect(h.state().reactionWait).toBeUndefined();
+  });
+
+  it("waits through unrelated activity and pauses at the deadline if the response is imperceptible", async () => {
+    const h = harness({
+      state: {
+        reactionWait: { characterIds: ["npc_1"], until: REACTION_DEADLINE },
+      },
+      actions: [
+        action("action_unrelated", "npc_1", "completed"),
+        action("action_reply", "npc_1", "completed"),
+      ],
+    });
+    await h.fire(
+      makeReport({
+        gameDateTime: NEXT_MINUTE,
+        occurrences: [
+          occurrence(
+            ["action_unrelated"],
+            [{ characterId: "p1", sight: "clear", hearing: "clear" }]
+          ),
+        ],
+      })
+    );
+    expect(h.pauses).toEqual([]);
+    const hiddenReply = occurrence(
+      ["action_reply"],
+      [{ characterId: "p1", sight: "none", hearing: "faint" }]
+    );
+    hiddenReply.participants = [{ characterId: "p1", role: "target" }];
+    await h.fire(
+      makeReport({
+        gameDateTime: REACTION_DEADLINE,
+        occurrences: [hiddenReply],
+      })
+    );
+    expect(h.pauses).toEqual([
+      { kind: "decision", since: REACTION_DEADLINE, reason: "no_reaction" },
+    ]);
+    expect(h.state().reactionWait).toBeUndefined();
   });
 
   it("a clearly perceived occurrence caused by someone else pauses (woken)", async () => {

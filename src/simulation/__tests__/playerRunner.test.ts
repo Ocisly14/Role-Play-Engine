@@ -320,6 +320,84 @@ afterEach(async () => {
 // ── tests ─────────────────────────────────────────────────────────────────
 
 describe("SimulationRunner — the player", () => {
+  it("runs through a reaction, pauses at the tick boundary, and resumes only on accepted input", async () => {
+    const { runner } = withPlayer({ pending: decisionPause(START) });
+    const entered = deferred();
+    const finish = deferred();
+    h.onTick = async (deps, report) => {
+      entered.resolve();
+      await finish.promise;
+      deps.player?.requestPause({ kind: "decision", reason: "reaction", since: report.gameDateTime });
+      h.onTick = null;
+    };
+    await runner.enterManualPlay();
+    await entered.promise;
+    const pause = runner.pauseAtTickBoundary();
+    expect(runner.getPlayerView()?.paused).toBe(false);
+    finish.resolve();
+    await pause;
+    expect(runner.getPlayerView()).toMatchObject({
+      paused: true, state: { pending: null, manualClock: "paused", lastReactionAt: expect.any(String) },
+    });
+    await runner.enterManualPlay();
+    expect(runner.getPlayerView()?.paused).toBe(true);
+    await runner.submitPlayerCommand({ kind: "act", text: "" });
+    expect(runner.getPlayerView()?.paused).toBe(true);
+    h.onTick = (deps, report) => deps.player?.requestPause(decisionPause(report.gameDateTime));
+    await runner.submitPlayerCommand({ kind: "act", text: "look around" });
+    await flush();
+    expect(runner.getStatus().state).toBe("running");
+    expect((await runner.submitPlayerCommand({ kind: "sleep" })).ok).toBe(false);
+  });
+
+  it("restores a reaction wait without exposing NPC ids and clears it on a new command", async () => {
+    const { runner, saved } = withPlayer({
+      reactionWait: {
+        characterIds: ["npc_waiting_to_respond"],
+        until: "1923-04-02T09:02:00",
+      },
+    });
+
+    const view = runner.getPlayerView();
+    expect(view?.awaitingReaction).toBe(true);
+    expect(JSON.stringify(view)).not.toContain("npc_waiting_to_respond");
+
+    await expect(runner.submitPlayerCommand({ kind: "sleep" })).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(runner.getPlayerView()?.awaitingReaction).toBe(false);
+    expect(saved.at(-1)?.gameState[PLAYER_STATE_KEY]).not.toHaveProperty("reactionWait");
+  });
+
+  it("forwards a self-targeted act with speech, skill and a duration as one command", async () => {
+    const { runner } = withPlayer();
+    await expect(runner.submitPlayerCommand({
+      kind: "act",
+      target: PLAYER,
+      text: "I examine my hand.",
+      utterance: " That hurts. ",
+      skillId: "Medicine",
+      durationMinutes: 2,
+    })).resolves.toMatchObject({ ok: true });
+    expect(h.command).toHaveBeenCalledOnce();
+    expect(h.command).toHaveBeenCalledWith({
+      description: "I examine my hand. (target: myself)",
+      objectRefs: [{ id: PLAYER }],
+      utterance: "That hurts.",
+      skillId: "Medicine",
+      proposedDurationTicks: 2,
+    });
+  });
+
+  it("opens a dialogue when only the act row's words are filled", async () => {
+    const { runner } = withPlayer();
+    const words = "Could I get a coffee?";
+    const result = await runner.submitPlayerCommand({ kind: "act", text: "", utterance: words });
+    expect(result.ok).toBe(true);
+    expect(h.command).toHaveBeenCalledWith(expect.objectContaining({ utterance: words }));
+    expect(runner.getPlayerView()?.state.dialogue).toMatchObject([{ words, status: "waiting" }]);
+  });
+
   it("returns the exact line as a waiting exchange after accepting ordinary speech", async () => {
     const { runner, saved } = withPlayer();
     const speech = {

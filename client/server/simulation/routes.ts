@@ -44,6 +44,7 @@ router.delete(
 
 // Single-player: the one character the player lives as
 router.get("/simulation/:id/player", playerController.getPlayer);
+router.post("/simulation/:id/player/enter", playerController.enterManualPlay);
 router.post("/simulation/:id/player/continue", playerController.continuePlayer);
 router.post("/simulation/:id/player/answer", playerController.answerFriend);
 router.post("/simulation/:id/player/advice", playerController.sendAdvice);

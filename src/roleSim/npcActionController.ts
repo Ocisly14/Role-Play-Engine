@@ -39,6 +39,10 @@ import {
 } from "../player/dialogue.js";
 import { strangerLabel } from "../player/playerCommands.js";
 import type { PlayerPort } from "../player/playerPort.js";
+import {
+  beginPlayerReactionWait,
+  perceivedPlayerReaction,
+} from "../player/playerReactions.js";
 import type {
   PlayerDialogue,
   PlayerDialogueReply,
@@ -121,6 +125,9 @@ interface DecideOpts {
    *  branch reads them. */
   transitions?: ActionTransition[];
   manualReply?: { words: string; speak: (reply: string) => void };
+  /** During the reaction window, defer the player's pause until NPC
+   *  decisions and the dialogue card are ready. */
+  onReactionPerception?: () => void;
 }
 
 const TERMINAL = new Set(["completed", "failed", "interrupted", "cancelled"]);
@@ -240,9 +247,18 @@ export class NpcActionController {
   }
 
   private async processTickReport(report: TickReport): Promise<void> {
-    const playerId = this.player?.playerId();
-    const latest = playerId ? this.player?.get().dialogue.at(-1) : undefined;
+    const port = this.player;
+    const playerId = port?.playerId();
+    const player = playerId ? port?.get() : undefined;
+    const latest = player?.dialogue.at(-1);
     const exchange = latest?.status === "waiting" ? latest : undefined;
+    const getAction = (id: string) => this.engine.getAction(id);
+    const reactionWait =
+      playerId && player?.mode === "manual" && !this.npcHasActiveStep(playerId)
+        ? (player.reactionWait ??
+          beginPlayerReactionWait(playerId, report, getAction))
+        : undefined;
+    let reactionPerceptionRendered = false;
     const speech =
       exchange && playerId
         ? deliveredPlayerSpeech(report.occurrences, exchange, playerId)
@@ -383,6 +399,13 @@ export class NpcActionController {
             occurrencesForNpc:
               occurrencesForNpc.length > 0 ? occurrencesForNpc : undefined,
             ...(transitions ? { transitions } : {}),
+            ...(npcId === playerId && reactionWait
+              ? {
+                  onReactionPerception: () => {
+                    reactionPerceptionRendered = true;
+                  },
+                }
+              : {}),
             ...(exchange && listeners.has(npcId)
               ? {
                   manualReply: {
@@ -397,6 +420,7 @@ export class NpcActionController {
         }
       );
     } finally {
+      let replied = false;
       if (
         exchange &&
         playerId &&
@@ -406,7 +430,7 @@ export class NpcActionController {
               transition.actionId === exchange.id && TERMINAL.has(transition.to)
           ))
       ) {
-        this.finishDialogue(
+        replied = this.finishDialogue(
           playerId,
           exchange,
           report.gameDateTime,
@@ -414,6 +438,26 @@ export class NpcActionController {
           replies,
           speech.length > 0
         );
+      }
+      if (port && playerId && reactionWait && this.dgsm.isNpcAlive(playerId)) {
+        const current = port.get();
+        const sawReaction =
+          replied ||
+          (reactionPerceptionRendered &&
+            perceivedPlayerReaction(
+              playerId,
+              reactionWait,
+              report.occurrences,
+              getAction
+            ));
+        if (sawReaction || report.gameDateTime >= reactionWait.until) {
+          if (current.reactionWait) {
+            port.set({ ...current, reactionWait: undefined });
+          }
+          this.requestPlayerDecision(sawReaction ? "reaction" : "no_reaction");
+        } else if (current.reactionWait !== reactionWait) {
+          port.set({ ...current, reactionWait });
+        }
       }
     }
   }
@@ -425,11 +469,11 @@ export class NpcActionController {
     listeners: ReadonlySet<string>,
     replies: ReadonlyMap<string, string>,
     delivered: boolean
-  ): void {
+  ): boolean {
     const port = this.player;
-    if (!port) return;
+    if (!port) return false;
     const state = port.get();
-    if (state.dialogue.at(-1)?.id !== exchange.id) return;
+    if (state.dialogue.at(-1)?.id !== exchange.id) return false;
     const visibleReplies: PlayerDialogueReply[] = [];
     const quote = (words: string) =>
       `“${words.replaceAll("[", "［").replaceAll("]", "］")}”`;
@@ -485,6 +529,7 @@ export class NpcActionController {
         },
       ],
     });
+    return visibleReplies.length > 0;
   }
 
   /** The player's id when they are delegated and the friend's unprompted
@@ -857,6 +902,15 @@ export class NpcActionController {
     const hasOccurrences = !!(
       opts?.occurrencesForNpc && opts.occurrencesForNpc.length > 0
     );
+    if (
+      (opts?.onReactionPerception ||
+        (before.manualClock && before.mode === "manual" &&
+          this.perceptionHistory.get(playerId)?.length)) &&
+      !hasOccurrences &&
+      transitions.length === 0
+    ) {
+      return;
+    }
     if (this.npcHasActiveStep(playerId) && !hasOccurrences && !forced) {
       return;
     }
@@ -870,6 +924,12 @@ export class NpcActionController {
       await this.runDelegated(playerId, ctx);
       return;
     }
+    if (opts?.onReactionPerception) {
+      opts.onReactionPerception();
+      return;
+    }
+
+    if (before.manualClock) return;
 
     const own = this.engine.getActorActions(playerId);
     // The action a player's own new command replaced ends `interrupted`;
@@ -893,7 +953,7 @@ export class NpcActionController {
       case "none":
         return;
       case "pause":
-        this.requestPlayerDecision(ctx, verdict.reason);
+        this.requestPlayerDecision(verdict.reason);
         return;
     }
   }
@@ -962,16 +1022,11 @@ export class NpcActionController {
     });
   }
 
-  private requestPlayerDecision(
-    _ctx: RoleSimContext,
-    reason: DecisionReason,
-    rejection?: string
-  ): void {
+  private requestPlayerDecision(reason: DecisionReason): void {
     this.player?.requestPause({
       kind: "decision",
       since: this.dgsm.getGameDateTime(),
       reason,
-      ...(rejection !== undefined ? { rejection } : {}),
     });
   }
 

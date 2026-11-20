@@ -355,8 +355,8 @@ export interface Item {
   /** The id of the item at the same place this one sits inside, under or
    *  behind, when that item can hide it (a drawer, a closed cabinet, a
    *  suitcase, a mattress). Whether it can be seen is the container's own
-   *  description — open or shut, clear or solid — judged per viewer by the
-   *  noticing step. Absent = loose, in plain view. */
+   *  description — open or shut, clear or solid — judged per viewer and
+   *  minute by the renderer. Absent = loose, in plain view. */
   container?: string;
   /** How many identical things this one item stands for — a case of 18
    *  tarts, four newspapers. Absent = one. Code reads it (taking some is a

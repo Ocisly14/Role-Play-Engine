@@ -1149,10 +1149,10 @@ function formatOwnAction(bundle: PerceivedBundle): string {
         );
       } else {
         lines.push(
-          // Told only "render current state", a renderer froze a finished
-          // action at its last picture — a letter "read line by line, still
-          // open in her hands" — and the character took itself to be
-          // mid-task. The end itself has to be felt.
+          // How it ended is the Engine's to write (ENDED_ACTION_RULE); the
+          // actor is told directly in "## Just ended". All the renderer must
+          // not do is keep picturing it as still under way — or invent a
+          // closing beat of its own ("I close my mouth and stop").
           OWN_ACTION_ENDED_NO_RESULT
         );
       }
@@ -1164,9 +1164,9 @@ function formatOwnAction(bundle: PerceivedBundle): string {
 }
 
 /** What the renderer is told when the viewpoint's own action ended with no
- *  separate result. Exported for the test that pins it. */
+ *  separate result. */
 export const OWN_ACTION_ENDED_NO_RESULT =
-  'Lifecycle ended; no additional result supplied. The paragraph must still let the viewpoint feel that this is over — one short beat that marks the end of the activity itself ("you reach the last line", "the last tablet is down"), taken from the action and the routed occurrences. Do not recap the interval, do not invent what it achieved beyond those, and do not change any object\'s state beyond what the occurrences say: if the letter is still open in their hand, it stays open — they have simply finished reading it.';
+  "Lifecycle ended; no additional result supplied. The action is over: render the current state and the routed occurrences, and do not portray it as still under way. Add no closing gesture of your own and do not recap the interval — how it ended is the Engine's to say, in the occurrences.";
 
 function formatOccurrences(
   bundle: PerceivedBundle,

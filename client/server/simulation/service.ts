@@ -442,7 +442,7 @@ export async function pauseSimulation(
   sessionId: string
 ): Promise<void> {
   const runner = await requireRunner(prisma, sessionId);
-  await runner.pause();
+  await runner.pauseAtTickBoundary();
 }
 
 export async function resumeSimulation(

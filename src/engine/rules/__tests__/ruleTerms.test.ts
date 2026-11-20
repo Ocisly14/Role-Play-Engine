@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CHECK_NEED_RULE,
+  ENDED_ACTION_RULE,
   ENDING_MODE_MEANING,
   ITEM_CONTAINER_MEANING,
   ITEM_PLACEMENT_MEANING,
@@ -60,5 +61,10 @@ describe("rule documents use the defined words", () => {
     const items = doc("item-changes.md");
     expect(items).toContain(ITEM_PLACEMENT_MEANING);
     expect(items).toContain(ITEM_CONTAINER_MEANING);
+  });
+
+  it("both settlement documents say an ending action is written as finished", () => {
+    expect(adjudication).toContain(ENDED_ACTION_RULE);
+    expect(doc("occurrences-and-dialogue.md")).toContain(ENDED_ACTION_RULE);
   });
 });

@@ -56,3 +56,9 @@ export const ITEM_PLACEMENT_MEANING =
 /** What an item's container is. */
 export const ITEM_CONTAINER_MEANING =
   "container: the id of the item it sits inside, under or behind, when that item can hide it (a drawer, a closed cabinet, a suitcase, a mattress). Whether it can be seen is that container's own description — open or shut, clear or solid, which way it faces. An open shelf, a knife block or a tray hides nothing and is never a container.";
+
+/** How an ending action is written. Without it the settlement froze a
+ *  finished action at its last picture — a letter "read line by line, still
+ *  open in her hands" — and the actor took itself to be mid-task. */
+export const ENDED_ACTION_RULE =
+  'An action being ended is over this minute: its outcome, and any occurrence that shows it, say it as finished — what was done and the state it left — never a picture of it still under way ("she reads the letter to the last line; it is still open in her hand", not "she reads it line by line").';

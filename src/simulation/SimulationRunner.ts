@@ -449,10 +449,29 @@ export class SimulationRunner {
     });
   }
 
+  async enterManualPlay(): Promise<void> {
+    const initial = this.requireLivePlayer();
+    if (initial.mode !== "manual" || initial.manualClock === "paused") return;
+    if (initial.manualClock === "running" && this.state !== "paused") return;
+    await this.playerOp(async () => {
+      const player = this.requireLivePlayer();
+      if (player.mode !== "manual" || player.manualClock === "paused") return;
+      this.playerState = {
+        ...player,
+        manualClock: "running",
+        pending: player.pending?.kind === "decision" ? null : player.pending,
+      };
+      if (this.state === "paused") this.pauseReason = "player";
+    });
+  }
+
   async start(): Promise<void> {
     if (this.state === "running" || this.state === "initializing") return;
     if (this.state === "stopped" || this.state === "completed") return;
 
+    if (this.playerState?.manualClock === "paused") {
+      this.playerState = { ...this.playerState, manualClock: "running" };
+    }
     this.state = "initializing";
     this.shouldStop = false;
     this.shouldPause = false;
@@ -469,7 +488,15 @@ export class SimulationRunner {
     await this.runTickCycle(true);
   }
 
+  async pauseAtTickBoundary(): Promise<void> {
+    await this.pause();
+    await this.tickCycle;
+  }
+
   async pause(): Promise<void> {
+    if (this.playerState?.manualClock === "running") {
+      this.playerState = { ...this.playerState, manualClock: "paused" };
+    }
     // Pressed while the world waits on the player: it now stays paused after
     // they answer, until someone resumes it.
     if (this.state === "paused" && this.pauseReason === "player") {
@@ -654,6 +681,7 @@ export class SimulationRunner {
         : null,
       perceptions: this.playerPerceptions.slice(),
       paused: this.state === "paused",
+      awaitingReaction: player.reactionWait !== undefined,
       options: this.getPlayerOptions() ?? { exits: [], mentions: [] },
       learnedLanguages: Object.keys(profile?.languages?.learned ?? {}),
       skillValues: Object.fromEntries(
@@ -701,7 +729,10 @@ export class SimulationRunner {
       const player = this.requireLivePlayer();
       if (player.mode !== "manual")
         throw new Error("commands are for manual mode");
-      if (player.dialogue.at(-1)?.status === "waiting") {
+      if (player.manualClock && this.state !== "paused") {
+        return { ok: false, reason: "请先暂停时间再提交行动" };
+      }
+      if (!player.manualClock && player.dialogue.at(-1)?.status === "waiting") {
         return {
           ok: false,
           reason: "the current exchange is still waiting for a reply",
@@ -731,6 +762,13 @@ export class SimulationRunner {
           labels.set(alias, { ...label, handle: alias });
         }
       }
+      if (input.kind === "act") {
+        labels.set(player.characterId, {
+          handle: player.characterId,
+          label: this.playerLanguage() === "zh" ? "自己" : "myself",
+          kind: "character",
+        });
+      }
       const built = buildPlayerActArgs(input, {
         labels,
         nativeLanguages:
@@ -751,21 +789,32 @@ export class SimulationRunner {
         scope
       );
       if (!receipt.ok) return receipt;
+      const speechOnly = input.kind === "say" || (input.kind === "act" && !input.text.trim());
+      const words = built.rawArgs.utterance;
+      const priorDialogue = player.dialogue.at(-1)?.status === "waiting"
+        ? player.dialogue.map((line) => line.status === "waiting" ? { ...line, status: "unspoken" as const } : line)
+        : player.dialogue;
       const dialogue =
-        input.kind === "say" && !built.rawArgs.skillId
+        speechOnly && typeof words === "string" && !built.rawArgs.skillId
           ? [
-              ...player.dialogue,
+              ...priorDialogue,
               {
                 id: receipt.actionId,
                 gameDateTime: this.dgsm.getGameDateTime(),
                 location: this.playerLocation(player.characterId),
-                words: input.words.trim(),
+                words,
                 status: "waiting" as const,
                 replies: [],
               },
             ]
-          : player.dialogue;
-      this.playerState = { ...player, pending: null, dialogue };
+          : priorDialogue;
+      this.playerState = {
+        ...player,
+        pending: null,
+        dialogue,
+        reactionWait: undefined,
+      };
+      if (player.manualClock && this.state === "paused") this.pauseReason = "player";
       return { ok: true, unknownHandles: built.unknownHandles };
     });
   }
@@ -882,7 +931,11 @@ export class SimulationRunner {
   /** "Go on": the current action, if any, runs on; nothing is submitted. */
   async continuePlayer(): Promise<void> {
     await this.playerOp(async () => {
-      const pending = this.requireLivePlayer().pending;
+      const current = this.requireLivePlayer();
+      if (current.mode === "manual" && current.manualClock && this.state === "paused") {
+        this.pauseReason = "player";
+      }
+      const pending = current.pending;
       await this.resolvePlayer({ kind: "continue" }, pending);
       // A question let go unanswered still happened: the character remembers
       // asking it, and that no answer came.
@@ -1073,7 +1126,8 @@ export class SimulationRunner {
   }
 
   private publicPlayerState(player: PlayerState): PlayerView["state"] {
-    const { met: _met, boardLinks: _links, ...state } = player;
+    const { met: _met, boardLinks: _links, reactionWait: _reactionWait, ...state } =
+      player;
     return structuredClone(state);
   }
 
@@ -1262,6 +1316,12 @@ export class SimulationRunner {
   private requestPlayerPause(pending: PlayerPending): void {
     const player = this.playerState;
     if (!player) return;
+    if (player.manualClock && player.mode === "manual" && pending.kind === "decision") {
+      if (pending.reason === "reaction") {
+        this.playerState = { ...player, lastReactionAt: pending.since };
+      }
+      return;
+    }
     this.playerState = { ...player, pending };
     if (this.state === "running" || this.state === "initializing") {
       this.shouldPause = true;
@@ -1273,6 +1333,7 @@ export class SimulationRunner {
     return {
       ...player,
       forceWake: false,
+      reactionWait: undefined,
       pending: { kind: "dead", since: this.dgsm.getGameDateTime() },
     };
   }

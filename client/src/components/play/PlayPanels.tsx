@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { PlayerDialogue, PlayerView } from "../../services/playerApi";
-import { TaggedText } from "./TaggedText";
+import { perceptionProse } from "./TaggedText";
 import { type LabelLookup, formatClock, formatGameTime } from "./playConstants";
 
 /** 此地 + the visited places (a stand-in for the map). */
@@ -32,7 +32,7 @@ export function HerePanel({
               {formatGameTime(latest.gameDateTime)}
             </div>
             <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">
-              <TaggedText text={latest.narrative} labelOf={labelOf} />
+              {perceptionProse(latest.narrative)}
             </p>
           </>
         ) : (
@@ -96,11 +96,12 @@ type StreamItem =
 function DialogueCard({
   exchange,
   labelOf,
-}: { exchange: PlayerDialogue; labelOf: LabelLookup }) {
+  reaction,
+}: { exchange: PlayerDialogue; labelOf: LabelLookup; reaction: boolean }) {
   return (
     <section className="space-y-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-      <div className="text-xs text-slate-500">
-        {formatClock(exchange.spokenAt ?? exchange.gameDateTime)} · 对话
+      <div className={reaction ? "text-xs font-semibold text-amber-800" : "text-xs text-slate-500"}>
+        {formatClock(exchange.spokenAt ?? exchange.gameDateTime)} · {reaction ? "对方回应" : "对话"}
       </div>
       <div className="border-l-2 border-sky-400 pl-2">
         <div className="text-xs font-semibold text-sky-800">你</div>
@@ -183,6 +184,10 @@ export function PerceptionStream({
     return all.sort((a, b) => a.at.localeCompare(b.at) || a.order - b.order);
   }, [player.perceptions, player.state.friendLog, player.state.dialogue]);
 
+  const reactionAt = player.state.lastReactionAt;
+  const hasReplyCard = player.state.dialogue?.some(
+    (line) => line.spokenAt === reactionAt && line.replies.length > 0
+  );
   const bottomRef = useRef<HTMLDivElement>(null);
   const latestDialogueStatus = player.state.dialogue?.at(-1)?.status;
   useEffect(() => {
@@ -197,17 +202,18 @@ export function PerceptionStream({
       )}
       {items.map((item) =>
         item.kind === "perception" ? (
-          <div key={`p${item.order}`} className="text-sm text-gray-800">
+          <div key={`p${item.order}`} className={item.at === reactionAt && !hasReplyCard ? "rounded border-l-4 border-amber-500 bg-amber-50 px-2 py-1 text-sm" : "text-sm text-gray-800"}>
             <div className="text-xs text-gray-400">
               {formatClock(item.at)} · {labelOf(item.location) ?? item.location}
             </div>
             <p className="leading-relaxed whitespace-pre-wrap">
-              <TaggedText text={item.narrative} labelOf={labelOf} />
+              {perceptionProse(item.narrative)}
             </p>
           </div>
         ) : item.kind === "dialogue" ? (
           <DialogueCard
             key={item.exchange.id}
+            reaction={item.at === reactionAt && item.exchange.replies.length > 0}
             exchange={item.exchange}
             labelOf={labelOf}
           />

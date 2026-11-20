@@ -10,6 +10,8 @@ const REASON_TEXT: Record<
   failed: "刚才的行动失败了",
   idle: "你手头没有事可做",
   rejected: "世界拒绝了你的行动",
+  reaction: "你察觉到了回应",
+  no_reaction: "暂未察觉到回应",
 };
 
 /** What the world is waiting on, above the inputs. */

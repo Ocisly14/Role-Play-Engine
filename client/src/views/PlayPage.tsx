@@ -20,6 +20,7 @@ import {
   type PlayerView,
   answerPlayer,
   continuePlayer,
+  enterManualPlay,
   errorMessage,
   fetchPlayer,
   linkBoardPeople,
@@ -114,7 +115,10 @@ export default function PlayPage() {
   useEffect(() => {
     void refreshPlayer();
     void refreshStatus();
-    const poll = setInterval(() => void refreshStatus(), 5000);
+    const poll = setInterval(() => {
+      void refreshStatus();
+      void refreshPlayer();
+    }, 5000);
     return () => {
       clearInterval(poll);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
@@ -162,6 +166,22 @@ export default function PlayPage() {
     onConnected,
     onDisconnected,
   });
+
+  const entered = useRef<string | null>(null);
+  const [pausing, setPausing] = useState(false);
+  const canEnter = Boolean(player?.alive && player.state.mode === "manual" &&
+    status && status.state !== "stopped" && status.state !== "completed");
+  useEffect(() => {
+    if (!canEnter) {
+      entered.current = null;
+      return;
+    }
+    if (entered.current === sessionId) return;
+    entered.current = sessionId;
+    void enterManualPlay(sessionId)
+      .then(() => Promise.all([refreshPlayer(), refreshStatus()]))
+      .catch((err) => setError(errorMessage(err)));
+  }, [canEnter, sessionId, refreshPlayer, refreshStatus]);
 
   const options = player?.options ?? EMPTY_OPTIONS;
   const replyWaiting = player?.state.dialogue?.at(-1)?.status === "waiting";
@@ -214,19 +234,29 @@ export default function PlayPage() {
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      await Promise.all([refreshStatus(), refreshPlayer()]);
       setBusy(false);
-      void refreshStatus();
-      void refreshPlayer();
     }
   }
 
-  const onPlay = () =>
-    control(() =>
+  const onPlay = () => {
+    if (player?.state.mode === "manual" && player.state.manualClock) {
+      return mutate(() => continuePlayer(sessionId));
+    }
+    return control(() =>
       status && status.ticksExecuted === 0
         ? startSimulation(sessionId)
         : resumeSimulation(sessionId)
     );
-  const onPause = () => control(() => pauseSimulation(sessionId));
+  };
+  const onPause = async () => {
+    setPausing(true);
+    try {
+      await control(() => pauseSimulation(sessionId));
+    } finally {
+      setPausing(false);
+    }
+  };
   const onCommand = (input: PlayerInput) =>
     mutate(() => sendPlayerCommand(sessionId, input), true);
   const onMode = (mode: PlayerMode) =>
@@ -246,6 +276,10 @@ export default function PlayPage() {
   const pending = player?.state.pending ?? null;
   const dead = player !== null && (!player.alive || pending?.kind === "dead");
   const mode = player?.state.mode ?? "manual";
+
+  const readyToSubmit = status?.state === "paused" && player?.paused &&
+    !!player.state.manualClock && !pausing;
+  const composing = mode === "manual" && !ended && (pausing || readyToSubmit);
 
   return (
     <div className="fixed inset-0 flex flex-col bg-gray-100 text-gray-800">
@@ -285,7 +319,7 @@ export default function PlayPage() {
             onClick={() => void onPause()}
             className="px-3 py-1 rounded bg-amber-600 text-sm hover:bg-amber-700 disabled:opacity-40"
           >
-            ⏸ 暂停
+            {pausing ? "正在结算这一轮…" : player?.state.mode === "manual" ? "暂停并写行动" : "暂停"}
           </button>
         </div>
         {player && (
@@ -387,12 +421,16 @@ export default function PlayPage() {
                     分钟
                   </span>
                 </>
+              ) : player.awaitingReaction ? (
+                <span className="text-gray-500" role="status">
+                  等待对方回应…
+                </span>
               ) : (
                 <span className="text-gray-400">无</span>
               )}
             </div>
 
-            <div className="max-h-[45vh] overflow-y-auto space-y-3 bg-white rounded shadow p-3">
+            <div hidden={mode === "manual" && !dead && !pending && !composing} className="max-h-[45vh] overflow-y-auto space-y-3 bg-white rounded shadow p-3">
               {dead ? (
                 <PendingBanner
                   pending={
@@ -418,15 +456,19 @@ export default function PlayPage() {
                     />
                   )}
                   {mode === "manual" ? (
-                    <ManualInputs
-                      options={options}
-                      learnedLanguages={player.learnedLanguages ?? []}
-                      skillValues={player.skillValues ?? {}}
-                      busy={busy || replyWaiting}
-                      labelOf={labelOf}
-                      refusal={refusal}
-                      onCommand={onCommand}
-                    />
+                    <div hidden={!composing}>
+                      <ManualInputs
+                        key={`${sessionId}:${player.state.characterId}`}
+                        playerId={player.state.characterId}
+                        options={options}
+                        skillValues={player.skillValues ?? {}}
+                        busy={busy && !pausing}
+                        canSubmit={!!readyToSubmit}
+                        labelOf={labelOf}
+                        refusal={refusal}
+                        onCommand={onCommand}
+                      />
+                    </div>
                   ) : (
                     <form
                       className="flex gap-2"

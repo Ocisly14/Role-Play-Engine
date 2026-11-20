@@ -11,7 +11,14 @@ export interface MentionLabel {
 export type PlayerInput =
   | { kind: "move"; to: string }
   | { kind: "say"; to: string[]; words: string; language?: string }
-  | { kind: "act"; text: string; skillId?: string }
+  | {
+      kind: "act";
+      target?: string;
+      text: string;
+      utterance?: string;
+      skillId?: string;
+      durationMinutes?: number;
+    }
   | { kind: "sleep" };
 
 export interface BuildInputDeps {
@@ -100,10 +107,16 @@ export function buildPlayerActArgs(
     }
     case "act": {
       const text = input.text.trim();
-      if (!text) return { ok: false, reason: "empty action" };
-      const refs: string[] = [];
+      const words = input.utterance?.trim();
+      if (!text && !words) return { ok: false, reason: "empty action" };
+      const target = input.target === undefined ? undefined : deps.labels.get(input.target);
+      if (input.target !== undefined && (!target || target.kind === "scene")) {
+        return { ok: false, reason: `unknown action target: ${input.target}` };
+      }
+      const refs: string[] = target ? [target.handle] : [];
       const unknownHandles: string[] = [];
-      const description = text.replace(MENTION_TOKEN, (whole, handle: string) => {
+      const action = text || (zh ? "我开口说话。" : "I speak.");
+      const description = action.replace(MENTION_TOKEN, (whole, handle: string) => {
         const entry = deps.labels.get(handle);
         if (!entry) {
           unknownHandles.push(handle);
@@ -113,10 +126,13 @@ export function buildPlayerActArgs(
         return entry.label;
       });
       const rawArgs: Record<string, unknown> = {
-        description,
+        description: target
+          ? `${description} (${zh ? "对象" : "target"}: ${target.label})`
+          : description,
         objectRefs: unique(refs).map((id) => ({ id })),
-        proposedDurationTicks: 1,
+        proposedDurationTicks: input.durationMinutes ?? 1,
       };
+      if (words) rawArgs.utterance = words;
       if (input.skillId) rawArgs.skillId = input.skillId;
       return ok(rawArgs, unique(unknownHandles));
     }

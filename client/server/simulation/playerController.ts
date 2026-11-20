@@ -59,10 +59,19 @@ function parsePlayerInput(body: unknown): PlayerInput {
       };
     }
     case "act": {
+      const target = optionalText(input, "target");
+      const utterance = optionalText(input, "utterance");
+      const durationMinutes = input.durationMinutes;
+      if (durationMinutes !== undefined && typeof durationMinutes !== "number") {
+        throw new BadRequest("durationMinutes must be a number");
+      }
       const skillId = optionalText(input, "skillId");
       return {
         kind: "act",
         text: requireText(input, "text"),
+        ...(target === undefined ? {} : { target }),
+        ...(utterance === undefined ? {} : { utterance }),
+        ...(durationMinutes === undefined ? {} : { durationMinutes }),
         ...(skillId === undefined ? {} : { skillId }),
       };
     }
@@ -234,6 +243,10 @@ export async function submitCommand(req: Request, res: Response) {
     return handleError(res, error, "submitCommand");
   }
 }
+
+export const enterManualPlay = mutation("enterManualPlay", (runner) =>
+  runner.enterManualPlay()
+);
 
 export const continuePlayer = mutation("continuePlayer", (runner) =>
   runner.continuePlayer()

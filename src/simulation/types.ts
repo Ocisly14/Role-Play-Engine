@@ -128,7 +128,10 @@ export const SIMULATION_EVENT_TYPES: readonly SimulationEventType[] = [
  *  it. `dead`: the player's character died. */
 export type PauseReason = "player" | "manual" | "dead";
 
-export type PublicPlayerState = Omit<PlayerState, "met" | "boardLinks">;
+export type PublicPlayerState = Omit<
+  PlayerState,
+  "met" | "boardLinks" | "reactionWait"
+>;
 
 export interface PlayerOptions {
   exits: MentionLabel[];
@@ -163,6 +166,7 @@ export interface PlayerView {
     narrative: string;
   }>;
   paused: boolean;
+  awaitingReaction: boolean;
   options: PlayerOptions;
   learnedLanguages: string[];
   skillValues: Record<string, number>;

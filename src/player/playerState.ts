@@ -1,3 +1,4 @@
+import { ISO_DATETIME_RE } from "../state/gameClock.js";
 import type { BoardLink } from "./playerBoard.js";
 import { emptyVisited, type VisitedMap } from "./visitedMap.js";
 
@@ -9,7 +10,13 @@ export type PlayerPending =
   | {
       kind: "decision";
       since: string;
-      reason: "woken" | "failed" | "idle" | "rejected";
+      reason:
+        | "woken"
+        | "failed"
+        | "idle"
+        | "rejected"
+        | "reaction"
+        | "no_reaction";
       rejection?: string;
     }
   | {
@@ -42,6 +49,12 @@ export interface PlayerDialogue {
   replies: PlayerDialogueReply[];
 }
 
+export interface PlayerReactionWait {
+  /** Characters who perceived the interaction. Internal world ids. */
+  characterIds: string[];
+  until: string;
+}
+
 export interface PlayerState {
   characterId: string;
   mode: PlayerMode;
@@ -49,6 +62,10 @@ export interface PlayerState {
   visited: VisitedMap;
   friendLog: FriendNote[];
   dialogue: PlayerDialogue[];
+  reactionWait?: PlayerReactionWait;
+  /** Play page clock preference. Older saves opt in when first opened. */
+  manualClock?: "running" | "paused";
+  lastReactionAt?: string;
   forceWake: boolean;
   /** Real character id -> first rendered encounter. Kept in the save only. */
   met: Record<string, string>;
@@ -88,7 +105,7 @@ export function switchMode(s: PlayerState, mode: PlayerMode): PlayerState {
     pending = null;
     forceWake = true;
   }
-  return { ...s, mode, pending, forceWake };
+  return { ...s, mode, pending, forceWake, reactionWait: undefined };
 }
 
 /** A saved state carrying a field this version no longer has (the manual
@@ -102,11 +119,21 @@ export function isPlayerState(v: unknown): v is SavedPlayerState {
   if (typeof v !== "object" || v === null) return false;
   const o = v as Record<string, unknown>;
   const visited = o.visited as Record<string, unknown> | null | undefined;
+  const reactionWait = o.reactionWait as
+    | Partial<PlayerReactionWait>
+    | null
+    | undefined;
   return (
     typeof o.characterId === "string" &&
     (o.mode === "manual" || o.mode === "delegated") &&
     Array.isArray(o.friendLog) &&
     (o.dialogue === undefined || Array.isArray(o.dialogue)) &&
+    (reactionWait === undefined ||
+      (reactionWait !== null &&
+        typeof reactionWait.until === "string" &&
+        ISO_DATETIME_RE.test(reactionWait.until) &&
+        Array.isArray(reactionWait.characterIds) &&
+        reactionWait.characterIds.every((id) => typeof id === "string"))) &&
     typeof o.forceWake === "boolean" &&
     (o.met === undefined ||
       (o.met !== null &&
