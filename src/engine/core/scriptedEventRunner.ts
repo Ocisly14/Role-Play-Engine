@@ -1,5 +1,5 @@
 import type { DynamicGameStateManager } from "../../state/DynamicGameState.js";
-import { datePart, timePart } from "../../state/gameClock.js";
+import { addSeconds, datePart, timePart } from "../../state/gameClock.js";
 import type { DynamicNPCProfile, DynamicScene } from "../../state/types.js";
 import type {
   ActionMatch,
@@ -47,6 +47,19 @@ export class ScriptedEventRunner {
 
   constructor(events: ScriptedEvent[]) {
     this.events = new Map(events.map((e) => [e.id, e]));
+  }
+
+  /** When the scripted events next need a look: a minute from now while any
+   *  of them can still fire or complete (their predicates read the world and
+   *  their delays count whole minutes), null once every one is over. */
+  nextCheckAt(dgsm: DynamicGameStateManager, now: GameTime): GameTime | null {
+    for (const eventId of this.events.keys()) {
+      const state = dgsm.getScriptedEventState(eventId);
+      if (!state || !TERMINAL_STATUSES.has(state.status)) {
+        return addSeconds(now, 60);
+      }
+    }
+    return null;
   }
 
   run(input: RunInput): StateChange[] {

@@ -9,6 +9,7 @@
 // sentence back. Without a guard this fires every tick a room is alight and
 // would append the line forever.
 
+import { addSeconds } from "../../state/gameClock.js";
 import type { FeatureReadContext } from "../core/featureReadContext.js";
 import type { StateChange } from "../core/types.js";
 import type { AnchorSubsystem } from "./types.js";
@@ -36,6 +37,15 @@ export const itemDamageSubsystem: AnchorSubsystem = {
 
   initialState(): StateChange[] {
     return [];
+  },
+
+  /** A burning room burns on, a minute at a time; a cool one changes only
+   *  when something else heats it. */
+  nextChangeAt(anchorId: string, ctx: FeatureReadContext): string | null {
+    return ctx.getEnvironmentReading(anchorId).temperature >
+      HEAT_DAMAGE_THRESHOLD
+      ? addSeconds(ctx.gameDateTime, 60)
+      : null;
   },
 
   onTick(anchorId: string, ctx: FeatureReadContext): StateChange[] {

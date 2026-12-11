@@ -94,9 +94,9 @@ Apply these boundaries in every phase, including skill-guided outcomes:
   effect, with any required state changes, leaving the rest pending. Without
   an established intermediate effect, describe at most work in progress. Never
   execute the entire plan from its elapsed fraction or reapply an earlier effect.
-- Words are delivered only for `endingWithUtterance` in this tick. A pending
-  command's speech must not appear indirectly in an outcome, non-speech content,
-  state description or listener reaction. A past delivered line remains past;
+- Words are never the Engine's to deliver: code delivers each line the moment
+  it has been said. Words not yet said must not appear indirectly in an
+  outcome, an occurrence's content, a state description or a listener reaction. A past delivered line remains past;
   a new action by that speaker neither repeats it nor makes it pending again.
 - Every claim about another actor needs its own source and time. Observing,
   listening, waiting or reading a person does not execute that person's command.

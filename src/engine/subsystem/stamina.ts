@@ -5,6 +5,7 @@
 // src/engine/features/staminaFeature.ts — no logic changes.
 // Task 11 will delete the original; until then both files coexist.
 
+import { addSeconds } from "../../state/gameClock.js";
 import type { FeatureReadContext } from "../core/featureReadContext.js";
 import type { CharacterCondition, StateChange } from "../core/types.js";
 import type { AnchorSubsystem } from "./types.js";
@@ -14,7 +15,7 @@ import type { AnchorSubsystem } from "./types.js";
 export interface StaminaCharacterState {
   fatigue: number;
   fatigueLevel: 0 | 1 | 2; // 0 = rested, 1 = tired, 2 = exhausted
-  exhaustedDrainTicks: number;
+  exhaustedDrainMinutes: number;
 }
 
 // ===== Constants =====
@@ -22,7 +23,7 @@ export interface StaminaCharacterState {
 const FEATURE_ID = "stamina";
 const TIRED_THRESHOLD = 480; // minutes → fatigue level 1
 const EXHAUSTED_THRESHOLD = 960; // minutes → fatigue level 2
-const DRAIN_TICK_INTERVAL = 6; // CON-check cadence at exhausted
+const DRAIN_INTERVAL_MINUTES = 6; // CON-check cadence at exhausted
 const BASE_FAIL_CHANCE = 0.3;
 const MAX_FAIL_CHANCE = 0.6;
 
@@ -201,21 +202,44 @@ export const staminaSubsystem: AnchorSubsystem = {
         state: {
           fatigue: 0,
           fatigueLevel: 0,
-          exhaustedDrainTicks: 0,
+          exhaustedDrainMinutes: 0,
         } satisfies StaminaCharacterState,
       },
     ];
   },
 
+  /** The next threshold fatigue crosses at the present rate, or — when
+   *  exhausted — the next exhaustion check. */
+  nextChangeAt(anchorId: string, ctx: FeatureReadContext): string | null {
+    const state = ctx.getFeatureState<StaminaCharacterState>(anchorId) ?? {
+      fatigue: 0,
+      fatigueLevel: 0,
+      exhaustedDrainMinutes: 0,
+    };
+    let minutes: number;
+    if (state.fatigueLevel === 2) {
+      minutes = DRAIN_INTERVAL_MINUTES - state.exhaustedDrainMinutes;
+    } else {
+      const locationId = ctx.getCharacterLocationId(anchorId);
+      const temperature = locationId
+        ? ctx.getEnvironmentReading(locationId).temperature
+        : 20;
+      const threshold =
+        state.fatigueLevel === 1 ? EXHAUSTED_THRESHOLD : TIRED_THRESHOLD;
+      minutes =
+        (threshold - state.fatigue) / getAccelerationMultiplier(temperature);
+    }
+    return addSeconds(ctx.gameDateTime, Math.max(1, Math.ceil(minutes * 60)));
+  },
+
   /**
-   * Advance fatigue for a single character (anchorId) by one tick. Extracted
-   * from the inner per-character body of staminaFeature.onTick — the outer
-   * getAllAliveCharacterIds loop is replaced by the orchestrator iterating
-   * anchorIds and calling this method once per character.
+   * Advance fatigue for a single character (anchorId) by the seconds this
+   * step spent. The orchestrator iterates anchorIds and calls this once per
+   * character.
    */
   onTick(anchorId: string, ctx: FeatureReadContext): StateChange[] {
     const out: StateChange[] = [];
-    const elapsedMinutes = Math.max(1, ctx.tickDurationMinutes);
+    const elapsedMinutes = ctx.elapsedSeconds / 60;
 
     const locationId = ctx.getCharacterLocationId(anchorId);
 
@@ -230,28 +254,29 @@ export const staminaSubsystem: AnchorSubsystem = {
     const prev = ctx.getFeatureState<StaminaCharacterState>(anchorId) ?? {
       fatigue: 0,
       fatigueLevel: 0,
-      exhaustedDrainTicks: 0,
+      exhaustedDrainMinutes: 0,
     };
     const prevLevel = prev.fatigueLevel;
 
     const nextFatigue = prev.fatigue + effectiveMinutes;
     const nextLevel = computeFatigueLevel(nextFatigue);
 
-    let exhaustedDrainTicks = nextLevel === 2 ? prev.exhaustedDrainTicks : 0;
+    let exhaustedDrainMinutes =
+      nextLevel === 2 ? prev.exhaustedDrainMinutes : 0;
     let triggerDrain = false;
 
     if (nextLevel === 2) {
-      exhaustedDrainTicks += 1;
-      if (exhaustedDrainTicks >= DRAIN_TICK_INTERVAL) {
+      exhaustedDrainMinutes += elapsedMinutes;
+      if (exhaustedDrainMinutes >= DRAIN_INTERVAL_MINUTES) {
         triggerDrain = true;
-        exhaustedDrainTicks = 0;
+        exhaustedDrainMinutes %= DRAIN_INTERVAL_MINUTES;
       }
     }
 
     const next: StaminaCharacterState = {
       fatigue: nextFatigue,
       fatigueLevel: nextLevel,
-      exhaustedDrainTicks,
+      exhaustedDrainMinutes,
     };
 
     out.push({

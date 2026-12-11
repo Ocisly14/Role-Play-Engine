@@ -100,9 +100,49 @@ export function knownAs(
   return dgsm.getRelationship(viewpointId, otherCharId)?.knownAs;
 }
 
+type Glanced = Pick<DynamicNPCProfile, "epithet" | "appearance"> & {
+  status?: Pick<DynamicNPCProfile["status"], "conditions">;
+};
+
+/** What a stranger calls them at first sight, when anything says: the most
+ *  recent condition that changes it ("浑身湿透的男人"), for as long as it
+ *  lasts, else the profile's `epithet`. */
+function glance(profile: Glanced): string | undefined {
+  const conditions = profile.status?.conditions ?? [];
+  for (let i = conditions.length - 1; i >= 0; i--) {
+    const epithet = conditions[i].epithet?.trim();
+    if (epithet) return epithet;
+  }
+  return profile.epithet?.trim() || undefined;
+}
+
+/** How an UNKNOWN character is named in text: what a stranger calls them at
+ *  first sight (a condition's epithet, then their own); without one, the
+ *  first clause of their appearance ("银发盘髻的人") — never the whole of it,
+ *  which runs on to what nobody sees at first sight (what is in their
+ *  pockets, how they take their coffee) and read as a name. */
+export function strangerName(profile: Glanced, language: "zh" | "en"): string {
+  const epithet = glance(profile);
+  if (epithet) return epithet;
+  const clause = profile.appearance
+    ?.split(/[，,；;。.！!？?\n]/)
+    .map((part) => part.trim())
+    .find((part) => part.length > 0);
+  if (language === "zh") {
+    if (!clause) return "陌生人";
+    // "高个子的男人" already names a person; "银发盘髻" needs "的人".
+    return /[人孩者子汉娘]$/.test(clause) ? clause : `${clause}的人`;
+  }
+  return clause ? `the ${clause}` : "an unfamiliar person";
+}
+
 /** Description-based identifier for an UNKNOWN character. Used by the
- *  renderer when rendering an unknown person in narrative prose. */
+ *  renderer when rendering an unknown person in narrative prose — the
+ *  `epithet` when there is one (the renderer is shown the appearance on its
+ *  own line either way). */
 export function descriptionIdentifier(profile: DynamicNPCProfile): string {
+  const epithet = glance(profile);
+  if (epithet) return epithet;
   const bits: string[] = [];
   if (profile.appearance) {
     bits.push(profile.appearance);

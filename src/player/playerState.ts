@@ -1,10 +1,20 @@
 import { ISO_DATETIME_RE } from "../state/gameClock.js";
 import type { BoardLink } from "./playerBoard.js";
-import { emptyVisited, type VisitedMap } from "./visitedMap.js";
+import { type VisitedMap, emptyVisited } from "./visitedMap.js";
 
 export const PLAYER_STATE_KEY = "_player";
 
 export type PlayerMode = "manual" | "delegated";
+
+/** The play page's clock: how many in-world minutes pass per real minute
+ *  while the player has nothing in flight. 0 is stopped — the world then
+ *  moves only to follow the player's own act through. */
+export const PLAYER_SPEEDS = [0, 1, 2, 4] as const;
+export type PlayerSpeed = (typeof PLAYER_SPEEDS)[number];
+
+export function isPlayerSpeed(v: unknown): v is PlayerSpeed {
+  return (PLAYER_SPEEDS as readonly unknown[]).includes(v);
+}
 
 export type PlayerPending =
   | {
@@ -63,8 +73,10 @@ export interface PlayerState {
   friendLog: FriendNote[];
   dialogue: PlayerDialogue[];
   reactionWait?: PlayerReactionWait;
-  /** Play page clock preference. Older saves opt in when first opened. */
-  manualClock?: "running" | "paused";
+  /** The play page's speed clock; absent until the play page is first
+   *  opened. While it is set, the world advances only to follow the player's
+   *  act through or at this speed — never on the runner's own interval. */
+  speed?: PlayerSpeed;
   lastReactionAt?: string;
   forceWake: boolean;
   /** Real character id -> first rendered encounter. Kept in the save only. */
@@ -164,11 +176,21 @@ export function isPlayerState(v: unknown): v is SavedPlayerState {
 /** A saved state as this version keeps it: fields earlier versions wrote
  *  and this one no longer has are dropped. */
 export function hydratePlayerState(saved: SavedPlayerState): PlayerState {
-  const { queue: _legacyQueue, ...rest } = saved as SavedPlayerState & {
+  const {
+    queue: _legacyQueue,
+    manualClock,
+    speed,
+    ...rest
+  } = saved as SavedPlayerState & {
     queue?: unknown;
+    /** The run/pause clock of earlier saves; it became the speed clock. */
+    manualClock?: unknown;
   };
+  // A loaded session waits for the player, whatever speed it was saved at.
+  const clockOn = speed !== undefined || manualClock !== undefined;
   return {
     ...rest,
+    ...(clockOn ? { speed: 0 as const } : {}),
     met: rest.met ?? {},
     boardLinks: rest.boardLinks ?? [],
     dialogue: rest.dialogue ?? [],

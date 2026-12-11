@@ -6,6 +6,7 @@
 // it the town's outdoor prose, the questions themselves 2–8% — and the answers
 // read none of it.
 
+import type { DynamicGameStateManager } from "../../state/DynamicGameState.js";
 import { actionIdForCommand } from "../actions/actionStore.js";
 import {
   type ActionCommand,
@@ -14,7 +15,10 @@ import {
 } from "../actions/types.js";
 import { SURROUNDINGS_MEANING } from "../rules/ruleTerms.js";
 import { SKILL_BASE_VALUES, catalogSkillName } from "../rules/skillCatalog.js";
-import { getSkillReference } from "../rules/skillReference.js";
+import {
+  durationGuidanceLine,
+  getSkillReference,
+} from "../rules/skillReference.js";
 import type { CharacterSnapshot, EngineResolutionContext } from "./types.js";
 import { resolutionWorklist } from "./worldDeltaValidator.js";
 import {
@@ -107,12 +111,8 @@ function startSkillGuidance(skillId: string): string | null {
   const ref = getSkillReference(skillId);
   if (!ref) return null;
   const lines = [`### ${ref.title}`, ref.description];
-  if (ref.durationGuidance) {
-    const dg = ref.durationGuidance;
-    lines.push(
-      `Duration guidance: default ${dg.default} min${dg.range ? `, range ${dg.range}` : ""}${dg.notes ? ` (${dg.notes})` : ""}`
-    );
-  }
+  if (ref.durationGuidance)
+    lines.push(durationGuidanceLine(ref.durationGuidance));
   const kept = (ref.guidanceBody ?? "")
     .split(/\n(?=## )/)
     .filter(
@@ -127,12 +127,12 @@ function startSkillGuidance(skillId: string): string | null {
 /** The start judgement: where the actors stand, what is there, who is there
  *  (the opposition choices), the new commands, and the declared skills.
  *
- *  Order matters for cost. The provider caches only an identical leading
- *  run of at least ~1024 tokens: what changes every minute (the commands,
- *  the ending actions, what people are doing) goes LAST, after the places
- *  and items that stay the same from one minute to the next. Measured with
- *  the commands first, consecutive requests parted ways within the first
- *  124–348 characters and not one of them read the cache. */
+ *  The order saves nothing. Decisions caches the whole input as one unit
+ *  and reads it back only for a byte-identical input: measured, 148
+ *  requests sharing a 1.4k–4.5k-token leading run with one a few seconds
+ *  earlier on the same key read 0 cached tokens, and so did one whose
+ *  input was split into two parts with the first part unchanged. Only a
+ *  later request on the very same input hits (endings → phase plan). */
 export function startsInput(context: EngineResolutionContext): string[] {
   const commands = context.actions.newCommands;
   const here = actorPlaces(
@@ -165,7 +165,7 @@ export function startsInput(context: EngineResolutionContext): string[] {
       section("Items there", itemsAt(context, here)),
       section("People there", peopleAt(context, here)),
       section(
-        "New Commands (each starts this minute; `proposedDurationTicks` is the actor's own estimate, advisory; `utterance` is said when the action ends; `declaredSkillValue` is the actor's value in the declared skill, 1-100 — a d100 roll at or under it is a regular success, at or under half hard, at or under a fifth extreme)",
+        "New Commands (each starts now; `proposedDurationSeconds` is the actor's own estimate in seconds, advisory, absent when they gave none; `say: true` marks a command that is nothing but its words, heard the moment they have been said; any other command's `utterance` is said as it is done; `declaredSkillValue` is the actor's value in the declared skill, 1-100 — a d100 roll at or under it is a regular success, at or under half hard, at or under a fifth extreme)",
         commands.map((c) => {
           const value = declaredSkillValue(context, c);
           return {
@@ -218,15 +218,35 @@ export function settlementInput(context: EngineResolutionContext): string[] {
 /** Perceivers: who is where and doing what, how far each is from where it
  *  happened, and the places on both sides — doors, windows and walls are in
  *  the descriptions. The rows themselves travel as the request's json. */
-export function perceiversInput(context: EngineResolutionContext): string[] {
+/** What a perceivers question grades: the row's source as seen and heard
+ *  from elsewhere, never what the row reports the source perceived. An
+ *  observation's row is mostly its finding — the sounds of the next room —
+ *  and graded as "the row", a cook got `clear` sight of a man hiding under a
+ *  table two rooms' worth away, because what the row described was her own
+ *  stove. */
+export const ROW_SOURCE_MEANING =
+  "A row's source is who acted — each question names them, the place they acted in and the spot they acted from — or, for an unattended process, the thing changing by itself where it is. What a row says its source perceived somewhere else (sounds they heard, a room they looked into) is the source's own finding: it is not on show to anyone watching or listening to them.";
+
+export function perceiversInput(
+  context: EngineResolutionContext,
+  opts: {
+    /** What the rows' actions are, for the heading: ending (a settlement),
+     *  starting, or being said. */
+    actionsHeading?: string;
+  } = {}
+): string[] {
   const ending = endingActions(context);
   const here = actorPlaces(
     context,
     ending.map((a) => a.command.actorId)
   );
+  // A row tracing an unattended process happened where the thing is.
+  for (const p of context.processes ?? []) {
+    if (p.placeId) here.add(p.placeId);
+  }
   return [
     [
-      `## Grading (each question asks what one person gets of one row by one sense; the rows are in the json, numbered)\n${renderGradeScale()}`,
+      `## Grading (each question asks what one person gets, by one sense, of a row's source doing what the row says; the rows are in the json, numbered)\n${ROW_SOURCE_MEANING}\n${renderGradeScale()}`,
       section("Where It Happened", placesAt(context, here)),
       section(
         `Surroundings (${SURROUNDINGS_MEANING})`,
@@ -237,12 +257,122 @@ export function perceiversInput(context: EngineResolutionContext): string[] {
         context.state.characters.map((c) => person(c, context))
       ),
       section(
-        "Ending Actions (what the rows are the trace of)",
+        opts.actionsHeading ??
+          "Ending Actions (what the rows are the trace of)",
         ending.map((a) => ({
           actionId: a.id,
           command: commandForPrompt(a.command),
         }))
       ),
+      ...(context.processes?.length
+        ? [
+            section(
+              "Unattended Processes (a row citing one of these ids is a thing changing by itself, where it is; nobody did it)",
+              context.processes.map((p) => ({
+                processId: p.processId,
+                itemId: p.itemId,
+                itemName: p.itemName,
+                placeId: p.placeId,
+              }))
+            ),
+          ]
+        : []),
     ].join("\n\n"),
   ];
+}
+
+// ==================== Unattended processes ====================
+
+/** One item the process question asks about, as the orchestrator read it
+ *  after the flush. */
+export interface ProcessCandidateInput {
+  itemId: string;
+  name: string;
+  description?: string;
+  placement?: string;
+  container?: string;
+  quantity?: number;
+  /** `scene:<placeId>` or the carrier's npc id. */
+  holder: string;
+  placeId?: string;
+  /** What changed it this minute — each a short line; empty = untouched. */
+  changedBy: string[];
+  /** Present when it already has a process. */
+  process?: { untouchedSince: string; checks: number };
+}
+
+/**
+ * The process question's input (design §5.3), stable first: the places'
+ * settings, then every item there, then what changed this minute and the
+ * clock. Items are in the same rows the question names them by.
+ */
+export function processInputs(params: {
+  places: Array<{ id: string; name: string; setting?: string }>;
+  candidates: readonly ProcessCandidateInput[];
+  now: string;
+}): string[] {
+  const { places, candidates, now } = params;
+  return [
+    [
+      section("Places", places),
+      section(
+        "Items (every thing at these places, numbered as the questions name them)",
+        candidates.map((c, i) => ({
+          item: i,
+          id: c.itemId,
+          name: c.name,
+          ...(c.description ? { description: c.description } : {}),
+          ...(c.placement ? { placement: c.placement } : {}),
+          ...(c.container ? { container: c.container } : {}),
+          ...(c.quantity !== undefined ? { quantity: c.quantity } : {}),
+          ...(c.placeId ? { placeId: c.placeId } : {}),
+          ...(c.holder.startsWith("scene:") ? {} : { carriedBy: c.holder }),
+        }))
+      ),
+    ].join("\n\n"),
+    [
+      section(
+        "Changes This Minute (what changed each item; an item not listed was not changed)",
+        candidates
+          .map((c, i) => ({ item: i, changedBy: c.changedBy }))
+          .filter((c) => c.changedBy.length > 0)
+      ),
+      section("Now", {
+        time: now,
+        alreadyLeftChanging: candidates
+          .map((c, i) =>
+            c.process
+              ? {
+                  item: i,
+                  untouchedSince: c.process.untouchedSince,
+                  timesCheckedSince: c.process.checks,
+                }
+              : null
+          )
+          .filter((x) => x !== null),
+      }),
+    ].join("\n\n"),
+  ];
+}
+
+/** The premise check (premiseCheck.ts): each action in question — who is
+ *  doing it, where, and what they said they would do. What has happened
+ *  since is in the question itself. */
+export function premiseInputs(
+  dgsm: DynamicGameStateManager,
+  candidates: ReadonlyArray<{ action: EngineAction; touching: unknown[] }>
+): string[] {
+  const rows = candidates.map(({ action }) => {
+    const { command } = action;
+    const position = dgsm.getCharacterPosition(command.actorId);
+    const placeId = position ? dgsm.resolveLocationId(position) : undefined;
+    return {
+      actionId: action.id,
+      actor: dgsm.getNpcProfile?.(command.actorId)?.name ?? command.actorId,
+      place: placeId ? (dgsm.getScene(placeId)?.name ?? placeId) : undefined,
+      startedAt: action.startedAt,
+      ...commandForPrompt(command),
+    };
+  });
+  return [section("Actions in question", rows)];
 }

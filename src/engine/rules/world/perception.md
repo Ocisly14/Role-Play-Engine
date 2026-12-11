@@ -221,26 +221,11 @@ everyone who received any evidence of it:
   `sight` and `hearing` are the only perception fields; code derives the structural fields
   from the cited actions.
 
-### Speech encoding
+### Spoken words
 
-- One `speech:true` row per utterance delivered this tick — an id under
-  `endingWithUtterance`, and no other. A starting action's words are not yet
-  said: it takes no occurrence. Code copies the command's utterance verbatim
-  onto the row; never restate the words in `content`.
-- Everyone who heard or saw the speaking at all is listed on that one row:
-  - made out the words → hearing `clear` (sight as their view allows — in the
-    dark room it is `none`);
-  - saw who spoke but caught no words (the watched whisper) → sight `clear`
-    or `partial`, hearing `faint` or `none`;
-  - a voice through a door, its tone but not its words → sight `none`,
-    hearing `muffled`;
-  - an indistinct voice through a wall, source unplaceable → sight `none`,
-    hearing `faint`.
-- There is no separate `speech:false` onlooker row for a speech act.
-- Addressed characters (`targetIds`) and receivers (`perceivers`) remain
-  separate sets.
-- The speaker normally hears their own words, but explicit unconsciousness,
-  sensory loss or another supported condition may prevent it.
+Spoken words are never a row here: code delivers each line the moment it has
+been said, to the people who hear it. Never restate anyone's words in
+`content`, and do not list a separate onlooker row for someone speaking.
 
 ## Action-specific applications
 
@@ -275,19 +260,6 @@ everyone who received any evidence of it:
   words and observable conduct; they retain agency over their own reaction.
 
 ## Calibration examples
-
-### Whisper in a crowded room
-
-The whisper's action ends this tick (it is under `endingWithUtterance`). The
-intended listener beside the speaker makes out the words; two people across
-the noisy room see the speaker lean close but cannot hear them; someone in the
-next room catches a voice through the wall without placing it.
-
-- ONE `speech:true` row, `perceivers`: speaker and intended listener at
-  sight `clear`, hearing `clear`; the two watching onlookers at sight
-  `clear`, hearing `faint` (they saw who leaned in to whom, and nothing
-  carried); the character through the wall at sight `none`, hearing `faint`;
-- no second row for the onlookers, and no paraphrase of the words in `content`.
 
 ### Gunshot behind a closed door
 
@@ -333,6 +305,4 @@ Before submitting each occurrence, verify:
 8. Are target, participant and perceiver sets being kept distinct?
 9. Is the content objective, with no hidden fact, unsupported identity claim,
    private interpretation, emotion or unissued reaction?
-10. On a speech row, is the cited action under `endingWithUtterance` — does it
-    end this tick? A starting action's words are not said yet.
-11. On a speech row, is hearing `clear` given only to those who made out the words?
+10. Does any `content` restate words someone said? Code delivers those.

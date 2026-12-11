@@ -28,7 +28,10 @@ export class ActionStore {
 
   /** Create the queued EngineAction for an accepted command. Calling twice
    *  with the same command returns the existing action unchanged. */
-  createFromCommand(command: ActionCommand, submittedAt: GameTime): EngineAction {
+  createFromCommand(
+    command: ActionCommand,
+    submittedAt: GameTime
+  ): EngineAction {
     const id = actionIdForCommand(command.commandId);
     const existing = this.actions.get(id);
     if (existing) return existing;
@@ -37,7 +40,7 @@ export class ActionStore {
       command,
       status: "queued",
       submittedAt,
-      progressMinutes: 0,
+      progressSeconds: 0,
     };
     this.actions.set(id, action);
     return action;
@@ -72,7 +75,9 @@ export class ActionStore {
   }
 
   liveActions(): EngineAction[] {
-    return [...this.actions.values()].filter((a) => LIVE_STATUSES.has(a.status));
+    return [...this.actions.values()].filter((a) =>
+      LIVE_STATUSES.has(a.status)
+    );
   }
 
   all(): EngineAction[] {

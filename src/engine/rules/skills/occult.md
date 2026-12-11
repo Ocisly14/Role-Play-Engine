@@ -3,9 +3,9 @@ id: occult
 title: "Occult"
 description: "Recognize folklore, supernatural practices, and forbidden or Mythos knowledge."
 durationGuidance:
-  default: 10
-  range: "3-30"
-  notes: "recognizing a folk belief 3-5 min; interpreting symbols or a ritual layout 10-20 min; deep ritual or Mythos analysis 20-30 min, which risks sanity"
+  default: 600
+  range: "60-1800"
+  notes: "recognizing a folk belief 1-5 min; interpreting symbols or a ritual layout 10-20 min; deep ritual or Mythos analysis 20-30 min, which risks sanity"
 ---
 
 # Occult guidance

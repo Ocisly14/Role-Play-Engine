@@ -72,13 +72,13 @@ function action(overrides: Partial<EngineAction> = {}): EngineAction {
       issuedSceneId: "SCN_1",
       description: "I search the desk.",
       objectRefs: [],
-      proposedDurationTicks: 3,
+      proposedDurationSeconds: 180,
     },
     status: "active",
     submittedAt: "t0",
     startedAt: "1923-04-02T09:01:00",
-    progressMinutes: 2,
-    resolvedDurationTicks: 5,
+    progressSeconds: 120,
+    durationSeconds: 300,
     ...overrides,
   };
 }
@@ -86,6 +86,7 @@ function action(overrides: Partial<EngineAction> = {}): EngineAction {
 function report(overrides: Partial<TickReport> = {}): TickReport {
   return {
     gameDateTime: "1923-04-02T09:05:00",
+    elapsedSeconds: 60,
     transitions: [],
     occurrences: [],
     commits: [],
@@ -106,7 +107,7 @@ describe("resolveOwnAction", () => {
         description: "I watch the door and offer to take first watch.",
         utterance: "I will take first watch.",
       },
-      resolvedDurationTicks: 90,
+      durationSeconds: 5400,
     });
     const sceneDgsm = {
       ...dgsm,
@@ -129,8 +130,8 @@ describe("resolveOwnAction", () => {
       kind: "ongoing",
       description: ongoing.command.description,
       startedAt: ongoing.startedAt,
-      progressMinutes: 2,
-      resolvedDurationTicks: 90,
+      progressSeconds: 120,
+      durationSeconds: 5400,
       utterancePending: true,
     });
     expect(JSON.stringify(bundle.charactersInScene)).not.toContain(
@@ -151,8 +152,8 @@ describe("resolveOwnAction", () => {
       kind: "ongoing",
       description: "I search the desk.",
       startedAt: "1923-04-02T09:01:00",
-      progressMinutes: 2,
-      resolvedDurationTicks: 5,
+      progressSeconds: 120,
+      durationSeconds: 300,
     });
   });
 
@@ -172,7 +173,7 @@ describe("resolveOwnAction", () => {
             actorId: "npc_1",
             from: "active",
             to: "completed",
-            progressDeltaMinutes: 3,
+            progressDeltaSeconds: 180,
           },
         ],
       }),
@@ -196,7 +197,7 @@ describe("resolveOwnAction", () => {
             actorId: "npc_1",
             from: "queued",
             to: "failed",
-            progressDeltaMinutes: 0,
+            progressDeltaSeconds: 0,
             reason: "actor is dead",
           },
         ],

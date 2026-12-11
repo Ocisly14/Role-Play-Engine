@@ -32,6 +32,7 @@ import { resolveEmailId } from "../../../src/shared/agents/memory/database/userC
 import {
   PENDING_DELIVERY_KEY,
   SimulationRunner,
+  WAKE_SCHEDULE_KEY,
 } from "../../../src/simulation/SimulationRunner.js";
 import {
   deleteSimulationRuntime,
@@ -220,6 +221,9 @@ async function restoreRunner(
     ],
     persistedPendingDelivery: (runtime.gameState as Record<string, unknown>)[
       PENDING_DELIVERY_KEY
+    ],
+    persistedWakeSchedule: (runtime.gameState as Record<string, unknown>)[
+      WAKE_SCHEDULE_KEY
     ],
   });
   runner.setModuleName(runtime.moduleName ?? "");

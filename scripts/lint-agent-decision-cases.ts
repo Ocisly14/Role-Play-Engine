@@ -13,13 +13,13 @@
 //     branch needs referencedEntities, which a synthesized event never has, so
 //     the trigger would reach nobody
 //   · openingEvent.by pointing at someone who is not on stage
-//   · afterTicks past the end of the run
+//   · afterMinutes past the end of the run
 //   · harm targeting someone off stage, harm deltas that are not negative, or
 //     an hp harm that could kill the actor (a dead NPC stops deciding — that
 //     is a different experiment)
 //   · a scene hint that matches no scene, or more than one
 //
-// It also prints non-failing HINTS: cases whose tick budget cannot cover the
+// It also prints non-failing HINTS: cases whose minute budget cannot cover the
 // primary target definition's durationGuidance will mostly end "仍在途" —
 // worth knowing before spending money, but not wrong.
 //
@@ -61,7 +61,7 @@ const hints: string[] = [];
 const lead = new Map<string, number>();
 const cast = new Map<string, number>();
 let cases = 0;
-let ticks = 0;
+let minutes = 0;
 let slots = 0;
 
 for (const sc of SCENARIOS) {
@@ -74,7 +74,7 @@ for (const sc of SCENARIOS) {
   const seen = new Set<string>();
   for (const c of sc.cases) {
     cases++;
-    ticks += c.ticks ?? 3;
+    minutes += c.minutes ?? 3;
     slots += c.actors.length;
     const p = c.actors[0].npc;
     lead.set(p, (lead.get(p) ?? 0) + 1);
@@ -98,9 +98,9 @@ for (const sc of SCENARIOS) {
         problems.push(
           `${sc.id}/${c.label}: openingEvent.by "${c.openingEvent.by}" not staged`
         );
-      if ((c.openingEvent.afterTicks ?? 0) >= (c.ticks ?? 3))
+      if ((c.openingEvent.afterMinutes ?? 0) >= (c.minutes ?? 3))
         problems.push(
-          `${sc.id}/${c.label}: afterTicks ${c.openingEvent.afterTicks} >= ticks ${c.ticks}`
+          `${sc.id}/${c.label}: afterMinutes ${c.openingEvent.afterMinutes} >= minutes ${c.minutes}`
         );
       const harm = c.openingEvent.harm;
       if (harm) {
@@ -150,10 +150,10 @@ for (const sc of SCENARIOS) {
     : 1;
   const need = 2 + Math.max(1, dg);
   if (need > 3) {
-    const short = sc.cases.filter((c) => (c.ticks ?? 3) < need).length;
+    const short = sc.cases.filter((c) => (c.minutes ?? 3) < need).length;
     if (short > 0)
       hints.push(
-        `${sc.id}: ${short} 个 case 的 tick < ${need}（${primary} 默认时长 ${dg} 分钟），动作预计以"仍在途"收尾`
+        `${sc.id}: ${short} 个 case 的时长 < ${need} 分钟（${primary} 默认时长 ${dg} 分钟），动作预计以"仍在途"收尾`
       );
   }
 }
@@ -192,7 +192,7 @@ for (const sc of SCENARIOS)
   }
 
 console.log(
-  `${SCENARIOS.length} 场景 · ${cases} case · ${ticks} tick · ${slots} 角色席位`
+  `${SCENARIOS.length} 场景 · ${cases} case · ${minutes} 分钟 · ${slots} 角色席位`
 );
 console.log(`成本估算：约 ${slots * 7}-${slots * 9} 次 LLM 调用`);
 console.log(

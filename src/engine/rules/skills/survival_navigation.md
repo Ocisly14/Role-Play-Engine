@@ -3,9 +3,9 @@ id: survival_navigation
 title: "Survival & Navigation"
 description: "Find a route, endure hostile terrain, and secure necessities outdoors."
 durationGuidance:
-  default: 15
-  range: "3-120"
-  notes: "a waypoint check or a quick forage 3-10 min; route plotting or a celestial fix 15-30 min; shelter, water, or a multi-hour survival task 60-120 min"
+  default: 900
+  range: "60-7200"
+  notes: "a waypoint check or a quick forage 1-10 min; route plotting or a celestial fix 15-30 min; shelter, water, or a multi-hour survival task 60-120 min"
 ---
 
 # Survival & Navigation guidance

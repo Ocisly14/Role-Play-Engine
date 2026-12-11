@@ -3,9 +3,9 @@ id: melee_combat
 title: "Melee Combat"
 description: "Fight unarmed or with hand-held melee weapons."
 durationGuidance:
-  default: 1
-  range: "1-5"
-  notes: "a single exchange about 1 min; a prolonged fight 2-5 min; pursuing a fleeing opponent takes longer"
+  default: 10
+  range: "5-300"
+  notes: "a single exchange 5-10 s; a prolonged fight 1-5 min; pursuing a fleeing opponent takes longer"
 ---
 
 # Melee Combat guidance

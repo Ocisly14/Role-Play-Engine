@@ -48,6 +48,36 @@ describe("hardWakeReason", () => {
     ).not.toBeNull();
   });
 
+  it("leaves someone an onset names to the gate: nothing has been done to them yet", () => {
+    // trace, 2026-12-05: she starts walking over to help him up; he was woken
+    // forced a second into his own action and could only say `continue`.
+    const onset = occ({
+      facts: [
+        {
+          id: "f0",
+          type: "onset",
+          content: "I walk over to the booth and help him up.",
+          entityRefs: [],
+        },
+      ],
+      participants: [
+        { characterId: "npc_2", role: "actor" },
+        { characterId: "npc_1", role: "target" },
+      ],
+    });
+    expect(hardWakeReason({ ...base, occurrences: [onset] })).toBeNull();
+    // What comes of it still wakes them.
+    const result = occ({
+      participants: [
+        { characterId: "npc_2", role: "actor" },
+        { characterId: "npc_1", role: "target" },
+      ],
+    });
+    expect(
+      hardWakeReason({ ...base, occurrences: [onset, result] })
+    ).not.toBeNull();
+  });
+
   it("wakes a listener who hears a line spoken to the room clearly", () => {
     const toRoom = occ({
       facts: [

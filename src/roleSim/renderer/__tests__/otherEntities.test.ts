@@ -130,8 +130,8 @@ describe("other entities carry their place", () => {
         currentAction: {
           kind: "ongoing",
           description: "I offer to take first watch.",
-          progressMinutes: 2,
-          resolvedDurationTicks: 90,
+          progressSeconds: 120,
+          durationSeconds: 5400,
           utterancePending: true,
         },
       },
@@ -143,7 +143,7 @@ describe("other entities carry their place", () => {
     expect(context).toContain(
       "Ongoing action (intent, NOT an observed result)"
     );
-    expect(context).toContain("~2 min in; expected ~90 min total");
+    expect(context).toContain("~2 min in; expected ~1 h 30 min total");
     expect(context).toContain("words of THIS action are NOT yet spoken");
     expect(context).toContain("Intent only: I offer to take first watch.");
     // A pending action must not hide speech already delivered by another event.

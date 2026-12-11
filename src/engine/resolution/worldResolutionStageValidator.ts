@@ -39,9 +39,6 @@ import {
   citedActionIds,
   duplicateSanityChecks,
   isRecord,
-  isSpeechRow,
-  missingSpeechActionIds,
-  missingSpeechMessage,
   normalizeList,
   notAChangeMessages,
   notARowMessage,
@@ -212,6 +209,11 @@ function validateEndingsPhase(
     }
     if (mode === "no_change") {
       at(target, validateNoChangeEnding(actionId, lookup));
+      if (lookup.actionById.get(actionId)?.command.utterance?.trim()) {
+        at(target, [
+          'no_change is for an action without words — use "pure_speech" when the words were all of it, or "outcome" for an attempt that also speaks',
+        ]);
+      }
       if ("outcome" in row) {
         at(target, [
           "no_change carries no outcome field — do not add an observation recap or a no-new-information finding",
@@ -225,10 +227,8 @@ function validateEndingsPhase(
       ]);
     }
     // The other half of pure speech — that the whole result WAS the words —
-    // cannot be seen from here: it is a claim about the occurrences, which are
-    // five phases away. The occurrences phase checks it, and the final gate
-    // checks it again (a pure-speech action with no ending row and a
-    // speech:false row citing it reads there as unanswered).
+    // is a claim about the occurrences, five phases away: the occurrences
+    // phase refuses a row citing a pure-speech action.
     const known = lookup.actionById.get(actionId);
     if (!known?.command.utterance?.trim()) {
       at(target, [
@@ -237,10 +237,10 @@ function validateEndingsPhase(
     } else if (known.checkOutcome || known.check) {
       // Action before speech: a check was set at start, so this was an
       // attempt and the dice have answered it. Whatever it said while trying,
-      // what came of the attempt is an outcome, and the words still get their
-      // speech row in the occurrences phase.
+      // what came of the attempt is an outcome; its words were delivered by
+      // code when they were said.
       at(target, [
-        `mode is "pure_speech", but this action carried a check — it attempted something even if no diceRoll is available. Decide it as mode "outcome": one objective paragraph of what came of the attempt, consistent with any supplied roll (the actor's delivery, any exposed tell, what the hands achieved — never an invented target reply or reaction). Its words are still delivered by their own speech:true row later`,
+        `mode is "pure_speech", but this action carried a check — it attempted something even if no diceRoll is available. Decide it as mode "outcome": one objective paragraph of what came of the attempt, consistent with any supplied roll (the actor's delivery, any exposed tell, what the hands achieved — never an invented target reply or reaction). Its words were already delivered when they were said`,
       ]);
     }
   }
@@ -367,11 +367,10 @@ function validateSceneChangesPhase(
 function validateOccurrencesPhase(
   rows: unknown[],
   lookup: Lookup,
-  worklist: ResolutionWorklist,
+  _worklist: ResolutionWorklist,
   draft: AcceptedResolutionDraft
 ): ResolutionError[] {
   const { errors, at } = collector();
-  const endingIds = new Set(worklist.ending);
   for (const [i, o] of rows.entries()) {
     if (!isRecord(o)) {
       at({ kind: "resolution" }, [notARowMessage(i)]);
@@ -379,19 +378,15 @@ function validateOccurrencesPhase(
     }
     at(
       { kind: "occurrence", actionIds: citedActionIds(o) },
-      // `endingIds` is also what refuses a speech row citing an action that
-      // only STARTS this tick: its words are delivered next minute.
-      validateOccurrence(o as unknown as RawOccurrence, lookup, endingIds)
+      validateOccurrence(o as unknown as RawOccurrence, lookup)
     );
   }
-  // Result and speech decisions need traces; no_change must have none. The modes
-  // are traceable in opposite ways. Same rule the gate enforces through
-  // `validateEnd` and its unanswered-trigger sweep, stated here in the terms
-  // the model is working in — the decision it made in the first phase.
+  // An outcome needs a trace; pure speech and no_change must have none (the
+  // words were delivered by code when they were said). Same rule the gate
+  // enforces through `validateEnd`, stated here in the terms the model is
+  // working in — the decision it made in the first phase.
   for (const decision of draft.endings ?? []) {
     const trace = occurrencesCiting(decision.actionId, rows as RawOccurrence[]);
-    const physical = trace.filter((o) => !isSpeechRow(o));
-    const spoken = trace.filter(isSpeechRow);
     const target: ResolutionError["target"] = {
       kind: "occurrence",
       actionIds: [decision.actionId],
@@ -404,38 +399,19 @@ function validateOccurrencesPhase(
       }
       continue;
     }
-    if (decision.mode === "outcome") {
-      if (physical.length === 0) {
+    if (decision.mode === "pure_speech") {
+      if (trace.length > 0) {
         at(target, [
-          `"${decision.actionId}" was decided as an ending with an outcome, but no speech:false row cites it — the required routed trace of this result is missing. Add a speech:false row with this actionId in its "actionIds", stating what happened`,
+          `"${decision.actionId}" was decided as pure speech, but a row cites it — its words were already delivered when they were said, and nothing else came of it. Drop the row; if something physical really happened, this action's ending decision has to change to mode "outcome"`,
         ]);
       }
       continue;
     }
-    if (spoken.length === 0) {
+    if (trace.length === 0) {
       at(target, [
-        `"${decision.actionId}" was decided as pure speech, but no speech:true row cites it — the words are then never delivered and the action has no answer at all. Add a speech:true row with this actionId in its "actionIds"`,
+        `"${decision.actionId}" was decided as an ending with an outcome, but no row cites it — the required routed trace of this result is missing. Add a row with this actionId in its "actionIds", stating what happened`,
       ]);
     }
-    if (physical.length > 0) {
-      at(target, [
-        `"${decision.actionId}" was decided as pure speech, but a speech:false row cites it — that row says hands did something, which is not pure speech. Drop the speech:false row if the whole of it was words; if something physical really happened, this action's ending decision has to change to mode "outcome"`,
-      ]);
-    }
-  }
-  const outcomeIds = new Set(
-    (draft.endings ?? [])
-      .filter((d) => d.mode === "outcome")
-      .map((d) => d.actionId)
-  );
-  for (const actionId of missingSpeechActionIds(
-    outcomeIds,
-    rows as RawOccurrence[],
-    lookup
-  )) {
-    at({ kind: "occurrence", actionIds: [actionId] }, [
-      missingSpeechMessage(actionId),
-    ]);
   }
   for (const duplicate of duplicateSanityChecks(rows)) {
     at({ kind: "occurrence", actionIds: duplicate.actionIds }, [
@@ -519,7 +495,7 @@ export function validatePhase(
 // and a missing field was "fixed" by deleting the action it was missing from
 // (tick 9 and tick 7 of the 2026-09-04 tlou2 run). The two phases whose rows
 // have a natural key — a start is addressed by its actionId, an occurrence by
-// the actions it cites and its speech flag — are therefore corrected by
+// the actions it cites — are therefore corrected by
 // merging: code keeps every row that passes on its own, tells the model which
 // rows it kept, and asks only for what is still owed. The merged array is
 // validated WHOLE, exactly as a full resubmission would be, and the tool and
@@ -534,41 +510,27 @@ export const MERGE_PHASES: ReadonlySet<ResolutionPhase> = new Set([
   "occurrences",
 ]);
 
-/** One thing the occurrences phase owes: at least one row citing `actionId`
- *  with this `speech` flag. An action that both spoke and did something owes
- *  two of these. */
+/** One thing the occurrences phase owes: at least one row citing
+ *  `actionId` — an ending decided `outcome`. */
 export interface OccurrenceObligation {
   actionId: string;
-  speech: boolean;
 }
 
 /** Everything the occurrences phase must cover, derived from the accepted
- *  endings and the trigger — the same facts `validateOccurrencesPhase` judges,
- *  so the checklist shown to the model and the check applied to its answer
- *  cannot disagree. Order: facts first, then speech. */
+ *  endings — the same facts `validateOccurrencesPhase` judges, so the
+ *  checklist shown to the model and the check applied to its answer cannot
+ *  disagree. Words owe nothing: code delivered them when they were said. */
 export function occurrenceObligations(
-  context: EngineResolutionContext,
+  _context: EngineResolutionContext,
   draft: AcceptedResolutionDraft
 ): OccurrenceObligation[] {
-  const worklist = resolutionWorklist(context);
-  const endings = draft.endings ?? [];
-  const facts = endings
+  return (draft.endings ?? [])
     .filter((d) => d.mode === "outcome")
-    .map((d) => ({ actionId: d.actionId, speech: false }));
-  const speechIds = new Set<string>([
-    ...worklist.endingWithUtterance,
-    ...endings.filter((d) => d.mode === "pure_speech").map((d) => d.actionId),
-  ]);
-  return [
-    ...facts,
-    ...[...speechIds].map((actionId) => ({ actionId, speech: true })),
-  ];
+    .map((d) => ({ actionId: d.actionId }));
 }
 
 function covers(rows: unknown[], o: OccurrenceObligation): boolean {
-  return occurrencesCiting(o.actionId, rows as RawOccurrence[]).some(
-    (r) => isSpeechRow(r) === o.speech
-  );
+  return occurrencesCiting(o.actionId, rows as RawOccurrence[]).length > 0;
 }
 
 /** The obligations no row in `rows` satisfies yet. */
@@ -635,7 +597,6 @@ export function retainedRows(
     }
     return { retained, faulty };
   }
-  const endingIds = new Set(worklist.ending);
   const pureSpeech = new Set(
     (draft.endings ?? [])
       .filter((d) => d.mode === "pure_speech")
@@ -653,13 +614,11 @@ export function retainedRows(
       continue;
     }
     const occ = row as unknown as RawOccurrence;
-    let ok = validateOccurrence(occ, lookup, endingIds).length === 0;
+    let ok = validateOccurrence(occ, lookup).length === 0;
+    // A row citing a no_change or pure-speech decision is a conflict the
+    // phase reports at the DECISION rather than at the row.
     if (ok && citedActionIds(occ).some((id) => noChange.has(id))) ok = false;
-    // A speech:false row citing a pure-speech decision is the one conflict
-    // the phase reports at the DECISION rather than at the row.
-    if (ok && !isSpeechRow(occ)) {
-      ok = !citedActionIds(occ).some((id) => pureSpeech.has(id));
-    }
+    if (ok && citedActionIds(occ).some((id) => pureSpeech.has(id))) ok = false;
     // One sanity roll per character per tick: the first exposure keeps it.
     if (ok) {
       const ids = sanityCheckCharacterIds(occ);
@@ -671,8 +630,8 @@ export function retainedRows(
   return { retained, faulty };
 }
 
-/** Starts have a unique action key. Occurrence coverage pairs are deliberately
- * not used as identity: distinct facts can cite the same action and flag. */
+/** Starts have a unique action key. Occurrence coverage is deliberately not
+ * used as identity: distinct facts can cite the same action. */
 function rowKey(_phase: ResolutionPhase, row: unknown): string | undefined {
   return entryActionId(row);
 }
@@ -689,7 +648,7 @@ export function mergeRows(
 ): unknown[] {
   if (!MERGE_PHASES.has(phase) || retained.length === 0) return submitted;
   // Coverage is not identity: the shove and the landing may cite the same
-  // action and flag. Retained occurrences are immutable during repair; append
+  // action. Retained occurrences are immutable during repair; append
   // new facts and only deduplicate exact repeats of rows already kept.
   if (phase === "occurrences") {
     return [
@@ -727,12 +686,10 @@ export function mergeRows(
  * The six accepted phases as the one shape the final gate, `finalizeResolution`
  * and the Applier already understand.
  *
- * Endings are converted: no_change becomes an explicit null outcome, while
- * a `pure_speech` decision produces NO
- * ending row. That is what the intermediate `EndingDecision` exists for — the
- * final resolution has no way to say "answered by talk alone" except by the
- * absence of a row, and an absence is not a thing the model can be corrected
- * about precisely.
+ * Endings are converted: no_change and pure_speech alike become an explicit
+ * null outcome. The words of a pure-speech action were delivered by code when
+ * they were said; what the endings phase's distinction buys is the checks it
+ * makes there (pure speech needs words, no_change none, neither a check).
  *
  * An absent phase key assembles as `[]`. The runner only calls this with every
  * phase accepted, so that is a defensive default, not a supported state.
@@ -742,16 +699,10 @@ export function assembleRawResolution(
 ): RawTickResolution {
   return {
     starting: draft.starting ?? [],
-    ending: (draft.endings ?? []).flatMap((d) =>
-      d.mode === "pure_speech"
-        ? []
-        : [
-            {
-              actionId: d.actionId,
-              outcome: d.mode === "outcome" ? d.outcome : null,
-            },
-          ]
-    ),
+    ending: (draft.endings ?? []).map((d) => ({
+      actionId: d.actionId,
+      outcome: d.mode === "outcome" ? d.outcome : null,
+    })),
     characterChanges: draft.characterChanges ?? [],
     itemChanges: draft.itemChanges ?? [],
     sceneChanges: draft.sceneChanges ?? [],

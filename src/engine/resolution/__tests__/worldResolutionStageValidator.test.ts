@@ -45,7 +45,7 @@ function command(overrides: Partial<ActionCommand> = {}): ActionCommand {
     issuedSceneId: "SCN_1",
     description: "I try the lock.",
     objectRefs: [],
-    proposedDurationTicks: 2,
+    proposedDurationSeconds: 120,
     ...overrides,
   };
 }
@@ -58,8 +58,8 @@ function activeAction(overrides: Partial<EngineAction> = {}): EngineAction {
     status: "active",
     submittedAt: "1923-04-02T09:00:00",
     startedAt: "1923-04-02T09:10:00",
-    progressMinutes: 5,
-    resolvedDurationTicks: 5,
+    progressSeconds: 300,
+    durationSeconds: 300,
     nextWakeAt: "1923-04-02T09:15:00",
     ...overrides,
   };
@@ -76,8 +76,8 @@ const talkingAction = (): EngineAction =>
       description: "I greet him.",
       utterance: "Good morning, Hollins.",
     }),
-    progressMinutes: 1,
-    resolvedDurationTicks: 1,
+    progressSeconds: 60,
+    durationSeconds: 60,
   });
 
 function makeContext(
@@ -98,7 +98,7 @@ function makeContext(
     tick: {
       tickId: "tick_1",
       tickStartTime: "1923-04-02T09:15:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
     },
     rules: {
       resolutionGuide: "src/engine/rules/world-action-resolution.md",
@@ -126,8 +126,7 @@ function makeContext(
           name: "Study",
           // The prose CITES the lock, which is what makes moving it out of
           // here a stale citation unless the same resolution rewrites this.
-          setting:
-            "A cabinet stands against the far wall, its [lock_1] shut.",
+          setting: "A cabinet stands against the far wall, its [lock_1] shut.",
           conditions: [],
           itemIds: ["lock_1"],
           connections: [
@@ -220,17 +219,8 @@ const ENDING_DECISIONS: EndingDecision[] = [
 
 const occurrence = (over: Partial<RawOccurrence> = {}): RawOccurrence => ({
   actionIds: [ENDING],
-  speech: false,
   perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
   content: "the latch gives",
-  ...over,
-});
-
-const speechRow = (over: Partial<RawOccurrence> = {}): RawOccurrence => ({
-  actionIds: [TALKING],
-  speech: true,
-  targetIds: ["npc_2"],
-  perceivers: [{ characterId: "npc_2", sight: "clear", hearing: "clear" }],
   ...over,
 });
 
@@ -429,7 +419,7 @@ describe("endings phase", () => {
 
 describe("starts phase", () => {
   const draft: AcceptedResolutionDraft = { endings: ENDING_DECISIONS };
-  const goodStart = { actionId: QUEUED, resolvedDurationTicks: 2 };
+  const goodStart = { actionId: QUEUED, resolvedDurationSeconds: 120 };
 
   it("accepts the one action that begins this tick", () => {
     expect(
@@ -471,7 +461,10 @@ describe("starts phase", () => {
     const errors = validatePhase(
       "starts",
       {
-        starting: [goodStart, { actionId: ENDING, resolvedDurationTicks: 2 }],
+        starting: [
+          goodStart,
+          { actionId: ENDING, resolvedDurationSeconds: 120 },
+        ],
       },
       makeContext(),
       // No accepted endings: the id is simply not on the starting worklist.
@@ -487,7 +480,7 @@ describe("starts phase", () => {
       makeContext(),
       draft
     );
-    expect(text(errors)).toContain("needs resolvedDurationTicks");
+    expect(text(errors)).toContain("needs resolvedDurationSeconds");
   });
 
   it("refuses a check on an actor who declared no skill", () => {
@@ -548,7 +541,7 @@ describe("starts phase", () => {
 describe("characterChanges phase", () => {
   const draft: AcceptedResolutionDraft = {
     endings: ENDING_DECISIONS,
-    starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+    starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
   };
 
   it("accepts [] and a well-formed row", () => {
@@ -603,7 +596,7 @@ describe("characterChanges phase", () => {
 describe("itemChanges phase", () => {
   const draft: AcceptedResolutionDraft = {
     endings: ENDING_DECISIONS,
-    starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+    starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
     characterChanges: [],
   };
   const move = {
@@ -642,7 +635,7 @@ describe("itemChanges phase", () => {
 describe("sceneChanges phase", () => {
   const base: AcceptedResolutionDraft = {
     endings: ENDING_DECISIONS,
-    starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+    starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
     characterChanges: [],
     itemChanges: [],
   };
@@ -686,7 +679,9 @@ describe("sceneChanges phase", () => {
       makeContext(),
       moved
     );
-    expect(text(errors)).toContain('is a fixture cited in the setting of "SCN_1"');
+    expect(text(errors)).toContain(
+      'is a fixture cited in the setting of "SCN_1"'
+    );
 
     const rewritten = validatePhase(
       "sceneChanges",
@@ -714,7 +709,7 @@ describe("sceneChanges phase", () => {
 describe("occurrences phase", () => {
   const draft: AcceptedResolutionDraft = {
     endings: ENDING_DECISIONS,
-    starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+    starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
     characterChanges: [],
     itemChanges: [],
     sceneChanges: [],
@@ -724,40 +719,36 @@ describe("occurrences phase", () => {
       validatePhase("occurrences", { occurrences: rows }, makeContext(), draft)
     );
 
-  it("accepts a trace for each ending decision, in the shape its mode demands", () => {
+  it("accepts a row for each outcome decision and none for pure speech", () => {
     expect(
       validatePhase(
         "occurrences",
-        { occurrences: [occurrence(), speechRow()] },
+        { occurrences: [occurrence()] },
         makeContext(),
         draft
       )
     ).toEqual([]);
   });
 
-  it("demands a speech:false row for an outcome decision", () => {
-    expect(check([speechRow()])).toContain("no speech:false row cites it");
+  it("demands a row for an outcome decision", () => {
+    expect(check([])).toContain("no row cites it");
   });
 
-  it("demands a speech:true row for a pure-speech decision", () => {
-    expect(check([occurrence()])).toContain("no speech:true row cites it");
-  });
-
-  it("refuses a speech:false row citing a pure-speech decision", () => {
-    // Hands did something, so the decision two phases back was wrong — and
-    // the message says so, because that is the only fix.
+  it("a pure_speech ending sources no occurrence", () => {
+    // Its words were delivered by code when they were said; a row citing it
+    // says something else happened, so the decision two phases back was
+    // wrong — and the message says so, because that is the only fix.
     const errors = check([
       occurrence(),
-      speechRow(),
       occurrence({ actionIds: [TALKING], content: "he sets the cup down" }),
     ]);
-    expect(errors).toContain("a speech:false row cites it");
+    expect(errors).toContain("was decided as pure speech, but a row cites it");
     expect(errors).toContain('ending decision has to change to mode "outcome"');
   });
 
-  it("refuses a speech row for an action that only starts this tick", () => {
-    expect(check([occurrence(), speechRow({ actionIds: [QUEUED] })])).toContain(
-      "carries no utterance"
+  it("refuses a row with no content", () => {
+    expect(check([occurrence({ content: "" })])).toContain(
+      "content is required"
     );
   });
 
@@ -771,7 +762,6 @@ describe("occurrences phase", () => {
           content: "the thing turns",
           sanityChecks: sanity,
         }),
-        speechRow(),
       ])
     ).toContain("already checked elsewhere");
   });
@@ -843,22 +833,23 @@ describe("acceptedPhaseValue", () => {
 });
 
 describe("assembleRawResolution", () => {
-  it("drops pure-speech decisions from `ending` and keeps the rest", () => {
+  it("assembles pure-speech and no_change decisions as a null outcome", () => {
     const raw = assembleRawResolution({
       endings: ENDING_DECISIONS,
-      starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+      starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
       characterChanges: [],
       itemChanges: [],
       sceneChanges: [],
-      occurrences: [occurrence(), speechRow()],
+      occurrences: [occurrence()],
     });
-    // A pure-speech action has no ending row at all: its speech occurrence is
-    // the whole answer, which is what the intermediate decision existed for.
+    // A pure-speech action's words were heard when said: its ending is a
+    // plain null outcome, like any action with no new result.
     expect(raw.ending).toEqual([
       { actionId: ENDING, outcome: "the latch gives" },
+      { actionId: TALKING, outcome: null },
     ]);
     expect(raw.starting).toHaveLength(1);
-    expect(raw.occurrences).toHaveLength(2);
+    expect(raw.occurrences).toHaveLength(1);
   });
 
   it("turns an absent phase into an empty list", () => {
@@ -944,7 +935,7 @@ describe("the final gate still judges the assembled draft", () => {
     // SCN_1 points at an item that has left.
     const draft: AcceptedResolutionDraft = {
       endings: ENDING_DECISIONS,
-      starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+      starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
       characterChanges: [],
       itemChanges: [
         {
@@ -954,7 +945,7 @@ describe("the final gate still judges the assembled draft", () => {
         },
       ],
       sceneChanges: [],
-      occurrences: [occurrence(), speechRow()],
+      occurrences: [occurrence()],
     };
     // The item phase, judged on its own, accepted the move.
     expect(
@@ -970,7 +961,9 @@ describe("the final gate still judges the assembled draft", () => {
       assembleRawResolution(draft),
       makeContext()
     );
-    expect(text(errors)).toContain('is a fixture cited in the setting of "SCN_1"');
+    expect(text(errors)).toContain(
+      'is a fixture cited in the setting of "SCN_1"'
+    );
     expect(errors.map((e) => e.target)).toContainEqual({
       kind: "itemChange",
       index: 0,
@@ -982,11 +975,11 @@ describe("the final gate still judges the assembled draft", () => {
   it("accepts a draft every phase accepted and nothing spans", () => {
     const draft: AcceptedResolutionDraft = {
       endings: ENDING_DECISIONS,
-      starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+      starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
       characterChanges: [],
       itemChanges: [],
       sceneChanges: [],
-      occurrences: [occurrence(), speechRow()],
+      occurrences: [occurrence()],
     };
     expect(
       validateRawResolution(assembleRawResolution(draft), makeContext())
@@ -1024,14 +1017,15 @@ const twoStarting = (): EngineResolutionContext =>
         actorId: "npc_2",
         description: "I tell him to hold still.",
         utterance: "Hold still.",
-        proposedDurationTicks: 1,
+        proposedDurationSeconds: 60,
       }),
     ],
     activeActions: [],
     triggerActionIds: [QUEUED, SECOND],
   });
 
-/** One ending that both spoke and did something: two rows owed. */
+/** One ending that both spoke and did something: one row owed, for what it
+ *  did — code delivered its words when they were said. */
 const spokenOutcome = (): EngineResolutionContext =>
   makeContext({
     newCommands: [],
@@ -1058,7 +1052,7 @@ describe("retention and merge — the two keyed phases", () => {
 
   describe("starts", () => {
     const silentMissingDuration = { actionId: QUEUED };
-    const spoken = { actionId: SECOND, resolvedDurationTicks: 1 };
+    const spoken = { actionId: SECOND, resolvedDurationSeconds: 60 };
 
     it("keeps the entries that pass on their own and names the ids still owed", () => {
       const ctx = twoStarting();
@@ -1078,13 +1072,13 @@ describe("retention and merge — the two keyed phases", () => {
       const merged = mergeRows(
         "starts",
         [spoken],
-        [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+        [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
         ctx,
         {}
       );
       expect(merged).toEqual([
         spoken,
-        { actionId: QUEUED, resolvedDurationTicks: 2 },
+        { actionId: QUEUED, resolvedDurationSeconds: 120 },
       ]);
       expect(validatePhase("starts", { starting: merged }, ctx, {})).toEqual(
         []
@@ -1093,7 +1087,7 @@ describe("retention and merge — the two keyed phases", () => {
 
     it("lets a resent entry replace its kept row only when it passes on its own", () => {
       const ctx = twoStarting();
-      const better = { actionId: SECOND, resolvedDurationTicks: 1 };
+      const better = { actionId: SECOND, resolvedDurationSeconds: 60 };
       expect(mergeRows("starts", [spoken], [better], ctx, {})).toEqual([
         better,
       ]);
@@ -1115,7 +1109,7 @@ describe("retention and merge — the two keyed phases", () => {
       );
       expect(text(errors)).toContain(`"placeholder" is not a place`);
       expect(text(errors)).toContain("never use placeholders");
-      expect(text(errors)).toContain("provide resolvedDurationTicks instead");
+      expect(text(errors)).toContain("provide resolvedDurationSeconds instead");
     });
 
     it("tells a silent non-travel entry what the actor proposed", () => {
@@ -1126,7 +1120,7 @@ describe("retention and merge — the two keyed phases", () => {
         {}
       );
       expect(text(errors)).toContain(`action:${QUEUED}`);
-      expect(text(errors)).toContain("the command proposed 2 tick(s)");
+      expect(text(errors)).toContain("the actor proposed 120 s");
       expect(text(errors)).toContain("do not delete this action");
     });
 
@@ -1140,65 +1134,55 @@ describe("retention and merge — the two keyed phases", () => {
   });
 
   describe("occurrences", () => {
-    const spokenRow = (over: Partial<RawOccurrence> = {}): RawOccurrence => ({
-      actionIds: [ENDING],
-      speech: true,
-      targetIds: ["npc_1"],
-      perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
-      ...over,
-    });
     const factRow = (over: Partial<RawOccurrence> = {}): RawOccurrence => ({
       actionIds: [ENDING],
-      speech: false,
       perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
       content: "the latch gives",
       ...over,
     });
 
-    it("owes a fact row AND a speech row for an ending that spoke while it acted", () => {
+    it("an outcome with an utterance owes one fact row and nothing for its words", () => {
       expect(occurrenceObligations(spokenOutcome(), OUTCOME_ONLY)).toEqual([
-        { actionId: ENDING, speech: false },
-        { actionId: ENDING, speech: true },
+        { actionId: ENDING },
       ]);
     });
 
-    it("owes one pair per decision on the default fixture, facts first", () => {
+    it("owes one row per outcome decision and nothing for pure speech", () => {
       expect(
         occurrenceObligations(makeContext(), { endings: ENDING_DECISIONS })
-      ).toEqual([
-        { actionId: ENDING, speech: false },
-        { actionId: TALKING, speech: true },
-      ]);
+      ).toEqual([{ actionId: ENDING }]);
     });
 
-    it("keeps a valid speech row and names the fact row still owed", () => {
+    it("keeps a valid fact row, drops a placeholder, and names the outcome still owed", () => {
       const ctx = spokenOutcome();
-      const { retained, faulty } = retainedRows(
-        "occurrences",
-        [spokenRow()],
-        ctx,
-        OUTCOME_ONLY
-      );
-      expect(retained).toEqual([spokenRow()]);
-      expect(faulty).toEqual([]);
-      expect(unmetOccurrenceObligations(retained, ctx, OUTCOME_ONLY)).toEqual([
-        { actionId: ENDING, speech: false },
-      ]);
+      const kept = retainedRows("occurrences", [factRow()], ctx, OUTCOME_ONLY);
+      expect(kept).toEqual({ retained: [factRow()], faulty: [] });
+      expect(
+        unmetOccurrenceObligations(kept.retained, ctx, OUTCOME_ONLY)
+      ).toEqual([]);
+
+      const scratch = factRow({ content: "placeholder" });
+      const dropped = retainedRows("occurrences", [scratch], ctx, OUTCOME_ONLY);
+      expect(dropped).toEqual({ retained: [], faulty: [scratch] });
+      expect(
+        unmetOccurrenceObligations(dropped.retained, ctx, OUTCOME_ONLY)
+      ).toEqual([{ actionId: ENDING }]);
     });
 
     it("does not let a degenerate resend replace the kept row", () => {
       const ctx = spokenOutcome();
+      const landing = factRow({ content: "he steps back from the cabinet" });
       const merged = mergeRows(
         "occurrences",
-        [spokenRow()],
-        [spokenRow({ content: "placeholder" }), factRow()],
+        [factRow()],
+        [factRow({ content: "placeholder" }), landing],
         ctx,
         OUTCOME_ONLY
       );
       expect(merged).toEqual([
-        spokenRow(),
-        spokenRow({ content: "placeholder" }),
         factRow(),
+        factRow({ content: "placeholder" }),
+        landing,
       ]);
       expect(
         text(
@@ -1212,7 +1196,7 @@ describe("retention and merge — the two keyed phases", () => {
       ).toContain("unfinished placeholder");
       expect(
         retainedRows("occurrences", merged, ctx, OUTCOME_ONLY).retained
-      ).toEqual([spokenRow(), factRow()]);
+      ).toEqual([factRow(), landing]);
     });
 
     it("lets two new rows share a key without one erasing the other", () => {
@@ -1221,12 +1205,12 @@ describe("retention and merge — the two keyed phases", () => {
       const landing = factRow({ content: "he hits the far wall" });
       const merged = mergeRows(
         "occurrences",
-        [spokenRow()],
+        [factRow()],
         [shove, landing],
         ctx,
         OUTCOME_ONLY
       );
-      expect(merged).toEqual([spokenRow(), shove, landing]);
+      expect(merged).toEqual([factRow(), shove, landing]);
     });
 
     it("refuses placeholder and tab-separated scratch content", () => {
@@ -1242,7 +1226,7 @@ describe("retention and merge — the two keyed phases", () => {
         ).toEqual([row]);
         const errors = validatePhase(
           "occurrences",
-          { occurrences: [row, spokenRow()] },
+          { occurrences: [row] },
           ctx,
           OUTCOME_ONLY
         );
@@ -1250,27 +1234,42 @@ describe("retention and merge — the two keyed phases", () => {
       }
     });
 
-    it("reports every unmet pair when the array is empty", () => {
-      const errors = validatePhase(
-        "occurrences",
-        { occurrences: [] },
-        spokenOutcome(),
-        OUTCOME_ONLY
+    it("reports every unmet outcome when the array is empty", () => {
+      const bothOutcomes: AcceptedResolutionDraft = {
+        endings: [
+          ENDING_DECISIONS[0],
+          {
+            actionId: TALKING,
+            mode: "outcome",
+            outcome: "he sets the cup down",
+          },
+        ],
+      };
+      const ctx = makeContext();
+      expect(unmetOccurrenceObligations([], ctx, bothOutcomes)).toEqual([
+        { actionId: ENDING },
+        { actionId: TALKING },
+      ]);
+      const errors = text(
+        validatePhase("occurrences", { occurrences: [] }, ctx, bothOutcomes)
       );
-      expect(text(errors)).toContain("no speech:false row cites it");
-      expect(text(errors)).toContain("no speech:true row cites it");
+      for (const id of [ENDING, TALKING]) {
+        expect(errors).toContain(
+          `"${id}" was decided as an ending with an outcome, but no row cites it`
+        );
+      }
     });
 
-    it("a speech:false row citing a pure-speech decision is not kept", () => {
+    it("a row citing a pure_speech decision is not kept", () => {
       const ctx = makeContext();
       const contradiction = occurrence({ actionIds: [TALKING] });
       const { retained, faulty } = retainedRows(
         "occurrences",
-        [occurrence(), contradiction, speechRow()],
+        [occurrence(), contradiction],
         ctx,
         { endings: ENDING_DECISIONS }
       );
-      expect(retained).toEqual([occurrence(), speechRow()]);
+      expect(retained).toEqual([occurrence()]);
       expect(faulty).toEqual([contradiction]);
     });
   });
@@ -1286,7 +1285,7 @@ describe("retention and merge — the two keyed phases", () => {
 });
 
 describe("staged run failure regressions", () => {
-  it("requires both fact and speech for an outcome with an utterance in both gates", () => {
+  it("an outcome with an utterance needs one fact row and nothing for its words, in both gates", () => {
     const context = makeContext();
     const draft: AcceptedResolutionDraft = {
       endings: [
@@ -1297,12 +1296,13 @@ describe("staged run failure regressions", () => {
           outcome: "He greets Hollins and opens the latch.",
         },
       ],
-      starting: [{ actionId: QUEUED, resolvedDurationTicks: 2 }],
+      starting: [{ actionId: QUEUED, resolvedDurationSeconds: 120 }],
       characterChanges: [],
       itemChanges: [],
       sceneChanges: [],
-      occurrences: [occurrence(), occurrence({ actionIds: [TALKING] })],
+      occurrences: [occurrence()],
     };
+    // Without a row for what it did, both gates ask for one.
     expect(
       text(
         validatePhase(
@@ -1312,11 +1312,19 @@ describe("staged run failure regressions", () => {
           draft
         )
       )
-    ).toContain("Add a separate speech:true row");
+    ).toContain(
+      `"${TALKING}" was decided as an ending with an outcome, but no row cites it`
+    );
     expect(
       text(validateRawResolution(assembleRawResolution(draft), context))
-    ).toContain("Add a separate speech:true row");
-    draft.occurrences?.push(speechRow());
+    ).toContain(`action:${TALKING} no occurrence cites this ending`);
+    // One fact row is enough: its words were delivered by code when said.
+    draft.occurrences?.push(
+      occurrence({
+        actionIds: [TALKING],
+        content: "He opens the latch.",
+      })
+    );
     expect(
       validatePhase(
         "occurrences",
@@ -1336,7 +1344,7 @@ describe("staged run failure regressions", () => {
       const draft: AcceptedResolutionDraft = { endings: ENDING_DECISIONS };
       const errors = validatePhase(
         "occurrences",
-        { occurrences: [occurrence(), speechRow({ content })] },
+        { occurrences: [occurrence(), occurrence({ content })] },
         makeContext(),
         draft
       );
@@ -1352,7 +1360,7 @@ describe("staged run failure regressions", () => {
       { endings: ENDING_DECISIONS }
     );
     expect(text(errors)).toContain('"action_c1" (actor "npc_1")');
-    expect(text(errors)).toContain("command proposed 2 tick(s)");
+    expect(text(errors)).toContain("the actor proposed 120 s");
     expect(text(errors)).toContain("Do not invent movement");
   });
 
@@ -1364,7 +1372,7 @@ describe("staged run failure regressions", () => {
         makeContext(),
         { endings: ENDING_DECISIONS }
       );
-      expect(text(errors)).toContain("provide resolvedDurationTicks instead");
+      expect(text(errors)).toContain("provide resolvedDurationSeconds instead");
     }
   });
 });
@@ -1392,7 +1400,7 @@ describe("review regressions", () => {
       "starts",
       {
         starting: [
-          { actionId: QUEUED, resolvedDurationTicks: 2 },
+          { actionId: QUEUED, resolvedDurationSeconds: 120 },
           { actionId: SECOND, check: { requiredLevel: "regular" } },
         ],
       },
@@ -1400,7 +1408,7 @@ describe("review regressions", () => {
       {}
     );
     expect(text(errors)).toContain(
-      "a structured utterance, which does not replace an explicit duration"
+      "its utterance is said as it is done and does not replace an explicit duration"
     );
   });
 
@@ -1412,14 +1420,16 @@ describe("review regressions", () => {
     };
     const draft: AcceptedResolutionDraft = {
       endings: [{ actionId: ENDING, mode: "pure_speech" }],
-      occurrences: [speechRow({ actionIds: [ENDING] })],
+      occurrences: [],
     };
     expect(
       text(validatePhase("endings", { endings: draft.endings }, ctx, {}))
     ).toContain("carried a check");
+    // Pure speech assembles to a null outcome, so the final gate sees the
+    // same thing a no_change would be — and refuses it for the same check.
     expect(
       text(validateRawResolution(assembleRawResolution(draft), ctx))
-    ).toContain("carried a check");
+    ).toContain("no_change cannot discard a check");
   });
 });
 
@@ -1468,7 +1478,7 @@ describe("no_change closes observation without manufacturing a result", () => {
   });
 
   it("preserves interruption timing without inventing partial observations", () => {
-    const ctx = context(activeAction({ progressMinutes: 2 }));
+    const ctx = context(activeAction({ progressSeconds: 120 }));
     ctx.trigger.triggers = [{ actionIds: [ENDING], reason: "interrupted" }];
     const raw = assembleRawResolution(draft);
     expect(validateRawResolution(raw, ctx)).toEqual([]);
@@ -1477,19 +1487,32 @@ describe("no_change closes observation without manufacturing a result", () => {
     ).toMatchObject({ to: "interrupted" });
   });
 
-  it.each([
-    activeAction({
-      check: { skillId: "Investigation", requiredLevel: "regular" },
-    }),
-    activeAction({ command: command({ utterance: "I will watch." }) }),
-  ])("cannot discard checks or words in either validator", (action) => {
-    const ctx = context(action);
+  it("cannot discard a check in either validator", () => {
+    const ctx = context(
+      activeAction({
+        check: { skillId: "Investigation", requiredLevel: "regular" },
+      })
+    );
     expect(
-      validatePhase("endings", { endings: draft.endings }, ctx, {})
-    ).not.toEqual([]);
+      text(validatePhase("endings", { endings: draft.endings }, ctx, {}))
+    ).toContain("no_change cannot discard a check");
     expect(
-      validateRawResolution(assembleRawResolution(draft), ctx)
-    ).not.toEqual([]);
+      text(validateRawResolution(assembleRawResolution(draft), ctx))
+    ).toContain("no_change cannot discard a check");
+  });
+
+  it("refuses no_change for an action with words at the endings phase; the gate cannot tell it from pure speech", () => {
+    const ctx = context(
+      activeAction({ command: command({ utterance: "I will watch." }) })
+    );
+    expect(
+      text(validatePhase("endings", { endings: draft.endings }, ctx, {}))
+    ).toContain("no_change is for an action without words");
+    // Both modes assemble to a null outcome; the words were delivered by
+    // code when said, so the final gate has nothing left to refuse.
+    expect(validateRawResolution(assembleRawResolution(draft), ctx)).toEqual(
+      []
+    );
   });
 
   it("rejects an outcome smuggled onto the closed no_change branch", () => {
@@ -1515,7 +1538,6 @@ describe("no_change closes observation without manufacturing a result", () => {
     const rows: RawOccurrence[] = [
       {
         actionIds: [ENDING],
-        speech: false,
         perceivers: [
           { characterId: "npc_1", sight: "clear", hearing: "clear" },
         ],
@@ -1543,7 +1565,7 @@ describe("no_change closes observation without manufacturing a result", () => {
       "characterChanges",
       {
         characterId: "npc_1",
-        operation: { kind: "spot", spot: "by the door" },
+        operation: { kind: "fatigue", delta: 1, reason: "searched the room" },
       },
     ],
     [
@@ -1582,15 +1604,22 @@ describe("no_change closes observation without manufacturing a result", () => {
     });
     const combined: AcceptedResolutionDraft = {
       ...draft,
-      endings: [...draft.endings!, { actionId: TALKING, mode: "pure_speech" }],
+      endings: [
+        ...(draft.endings ?? []),
+        {
+          actionId: TALKING,
+          mode: "outcome",
+          outcome: "He sets the cup down in front of Hollins.",
+        },
+      ],
       occurrences: [
         {
           actionIds: [TALKING],
-          speech: true,
           targetIds: ["npc_2"],
           perceivers: [
             { characterId: "npc_2", sight: "clear", hearing: "clear" },
           ],
+          content: "He sets the cup down in front of Hollins.",
         },
       ],
     };

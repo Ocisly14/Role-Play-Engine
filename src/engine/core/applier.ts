@@ -178,9 +178,11 @@ export class Applier {
     const source =
       sourced.source.kind === "action"
         ? `action:${sourced.source.actionId}`
-        : sourced.source.kind === "subsystem"
-          ? `subsystem:${sourced.source.subsystemId}`
-          : `scriptedEvent:${sourced.source.eventId}`;
+        : sourced.source.kind === "process"
+          ? `process:${sourced.source.processId}`
+          : sourced.source.kind === "subsystem"
+            ? `subsystem:${sourced.source.subsystemId}`
+            : `scriptedEvent:${sourced.source.eventId}`;
     const delta = sourced.delta as WorldDelta;
 
     if (delta.domain === "character") {
@@ -223,16 +225,24 @@ export class Applier {
               kind: "character.appearance",
               characterId,
               appearance: op.appearance,
+              ...(op.epithet?.trim() ? { epithet: op.epithet.trim() } : {}),
             },
           ];
-        case "addCondition":
+        case "addCondition": {
+          // A strict schema writes "no epithet" as null; the condition keeps
+          // none at all.
+          const { epithet, ...rest } = op.condition as typeof op.condition & {
+            epithet?: string | null;
+          };
+          const trimmed = typeof epithet === "string" ? epithet.trim() : "";
           return [
             {
               kind: "character.addCondition",
               characterId,
-              condition: op.condition,
+              condition: trimmed ? { ...rest, epithet: trimmed } : rest,
             },
           ];
+        }
         case "removeCondition":
           return [
             {
@@ -424,7 +434,10 @@ export class Applier {
     // Last write wins: a spot is one slot, not an accumulation. Same for the
     // appearance prose.
     const spotWrites = new Map<string, string>();
-    const appearanceWrites = new Map<string, string>();
+    const appearanceWrites = new Map<
+      string,
+      { appearance: string; epithet?: string }
+    >();
     const envBuckets = new Map<string, EnvBucket>();
     const ensureEnvBucket = (locationId: string): EnvBucket => {
       let b = envBuckets.get(locationId);
@@ -450,7 +463,10 @@ export class Applier {
           spotWrites.set(c.characterId, c.spot);
           break;
         case "character.appearance":
-          appearanceWrites.set(c.characterId, c.appearance);
+          appearanceWrites.set(c.characterId, {
+            appearance: c.appearance,
+            epithet: c.epithet,
+          });
           break;
         case "event.emit":
           featureEmissions.push(c.event);
@@ -659,8 +675,8 @@ export class Applier {
     for (const [characterId, spot] of spotWrites) {
       this.dgsm.setCharacterSpot(characterId, spot);
     }
-    for (const [characterId, appearance] of appearanceWrites) {
-      this.dgsm.setCharacterAppearance(characterId, appearance);
+    for (const [characterId, { appearance, epithet }] of appearanceWrites) {
+      this.dgsm.setCharacterAppearance(characterId, appearance, epithet);
     }
 
     const synthesizedDeaths: FeatureEvent[] = damageReports

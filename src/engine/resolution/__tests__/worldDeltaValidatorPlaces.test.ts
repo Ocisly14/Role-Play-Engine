@@ -26,7 +26,7 @@ const command: ActionCommand = {
   issuedSceneId: "SCN_1",
   description: "I search the crossing.",
   objectRefs: [],
-  proposedDurationTicks: 2,
+  proposedDurationSeconds: 120,
 };
 
 function makeContext(): EngineResolutionContext {
@@ -38,7 +38,7 @@ function makeContext(): EngineResolutionContext {
     tick: {
       tickId: "tick_1",
       tickStartTime: "1985-07-08T09:00:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
     },
     rules: {
       resolutionGuide: "src/engine/rules/world-action-resolution.md",
@@ -114,7 +114,7 @@ function makeContext(): EngineResolutionContext {
   };
 }
 
-const start = { actionId: ACTION_ID, resolvedDurationTicks: 1 };
+const start = { actionId: ACTION_ID, resolvedDurationSeconds: 60 };
 
 const text = (errors: ResolutionError[]): string =>
   errors.map((e) => `${formatErrorTarget(e.target)} ${e.message}`).join("\n");
@@ -389,7 +389,9 @@ describe("a move that changes no holder is not a move", () => {
         },
       ],
     });
-    expect(out).toContain("moving a thing within its place is item place { placement, container }");
+    expect(out).toContain(
+      "moving a thing within its place is item place { placement, container }"
+    );
   });
 
   it("still accepts a move that actually changes holder", () => {
@@ -519,7 +521,6 @@ describe("item.create with an explicit id", () => {
         occurrences: [
           {
             actionIds: [ACTION_ID],
-            speech: false,
             perceivers: [
               { characterId: "npc_1", sight: "clear", hearing: "clear" },
             ],
@@ -638,7 +639,10 @@ describe("where an item lands: placement and container (schema v3)", () => {
 
   it("accepts a container that is an item of the destination place", () => {
     expect(
-      move("scene:SCN_1", { placement: "under the chair", container: "item_chair" })
+      move("scene:SCN_1", {
+        placement: "under the chair",
+        container: "item_chair",
+      })
     ).toBe("");
   });
 
@@ -658,7 +662,11 @@ describe("where an item lands: placement and container (schema v3)", () => {
           {
             ...sourced,
             itemId: "item_glove",
-            operation: { kind: "place", placement: "on the kerb", container: "" },
+            operation: {
+              kind: "place",
+              placement: "on the kerb",
+              container: "",
+            },
           },
         ],
       })
@@ -669,7 +677,11 @@ describe("where an item lands: placement and container (schema v3)", () => {
           {
             ...sourced,
             itemId: "item_coin",
-            operation: { kind: "place", placement: "on the table", container: "" },
+            operation: {
+              kind: "place",
+              placement: "on the table",
+              container: "",
+            },
           },
         ],
       })
@@ -696,7 +708,11 @@ describe("quantity on a stack", () => {
     const setQty = (quantity: unknown) =>
       validate({
         itemChanges: [
-          { ...sourced, itemId: "item_glove", operation: { kind: "set", quantity } },
+          {
+            ...sourced,
+            itemId: "item_glove",
+            operation: { kind: "set", quantity },
+          },
         ],
       });
     expect(setQty(3)).toBe("");

@@ -224,3 +224,60 @@ describe("per-perceiver sight and hearing in the renderer input", () => {
     expect(customSystemPrompt).not.toContain("your clarity:");
   });
 });
+
+describe("onset rows in the renderer input", () => {
+  it("the renderer writes an onset as something starting, never as its result", async () => {
+    generateText.mockReset();
+    generateText.mockResolvedValueOnce("Denny gets up.");
+    const occ: Occurrence = {
+      ...occurrenceAt(SEEN_AND_HEARD),
+      facts: [
+        {
+          id: "occ_1#f0",
+          type: "onset",
+          content: "I get up and go to the door.",
+          entityRefs: [],
+        },
+      ],
+    };
+    await renderViaLLM({
+      npcId: "npc_1",
+      bundle: bundleWith(occ),
+      dgsm,
+      language: "en",
+      recentPerceptions: [],
+    });
+    const call = generateText.mock.calls[0][0] as {
+      context: string;
+      customSystemPrompt: string;
+    };
+    expect(call.context).toContain(
+      "fact (onset — intent, NOT a result; just begun, nothing has come of it yet): I get up and go to the door."
+    );
+    expect(call.context).not.toContain("fact (onset):");
+    expect(call.customSystemPrompt).toContain("fact (onset)");
+  });
+});
+
+describe("words the viewpoint has already said", () => {
+  it("the system prompt forbids writing delivered words as unsaid", async () => {
+    generateText.mockReset();
+    generateText.mockResolvedValueOnce("Denny gets up.");
+    await renderViaLLM({
+      npcId: "npc_1",
+      bundle: bundleWith(occurrenceAt(SEEN_AND_HEARD)),
+      dgsm,
+      language: "en",
+      recentPerceptions: [],
+    });
+    const call = generateText.mock.calls[0][0] as {
+      customSystemPrompt: string;
+    };
+    expect(call.customSystemPrompt).toContain(
+      "Words the viewpoint has said were said."
+    );
+    expect(call.customSystemPrompt).toContain(
+      "Never write that it\n  did not come out, was not said, or is still to be said"
+    );
+  });
+});

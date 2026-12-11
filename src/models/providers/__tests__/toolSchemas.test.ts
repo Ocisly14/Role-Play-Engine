@@ -110,6 +110,7 @@ describe("agent tool schemas", () => {
     // invalidates the prompt cache for every agent call.
     expect(AGENT_TOOLS.map((t) => t.name)).toEqual([
       "act",
+      "say",
       "continue",
       "writeMemory",
     ]);
@@ -124,14 +125,14 @@ describe("agent tool schemas", () => {
     expect(schema.required).toEqual([
       "description",
       "objectRefs",
-      "proposedDurationTicks",
+      "proposedDurationSeconds",
     ]);
     const props = Object.keys(schema.properties ?? {});
     expect(props.sort()).toEqual(
       [
         "description",
         "objectRefs",
-        "proposedDurationTicks",
+        "proposedDurationSeconds",
         "skillId",
         // Which tongue, for the one domain that has no single value.
         "language",
@@ -146,7 +147,7 @@ describe("agent tool schemas", () => {
       "checkType",
       "roll",
       "success",
-      "resolvedDurationTicks",
+      "resolvedDurationSeconds",
     ]) {
       expect(props).not.toContain(forbidden);
     }

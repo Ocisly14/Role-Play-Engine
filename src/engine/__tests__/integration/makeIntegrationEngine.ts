@@ -2,8 +2,13 @@ import {
   DynamicGameStateManager,
   initialDynamicGameState,
 } from "../../../state/DynamicGameState.js";
+import { addSeconds } from "../../../state/gameClock.js";
 import type { ModuleSetup } from "../../../state/types.js";
-import { type TickEngine, createTickEngine } from "../../core/tickEngine.js";
+import {
+  type CreateTickEngineOptions,
+  type TickEngine,
+  createTickEngine,
+} from "../../core/tickEngine.js";
 import { createDefaultSubsystemRegistry } from "../../registerDefaults.js";
 import type { EngineResolutionContext } from "../../resolution/types.js";
 import type { RawTickResolution } from "../../resolution/worldDeltaSchema.js";
@@ -34,14 +39,25 @@ export interface IntegrationEngineOptions {
   moduleSetup?: ModuleSetup;
   /** Initial game datetime. */
   initialTime?: string;
-  /** Tick duration in minutes (default 1). */
-  tickDurationMinutes?: number;
+  /** A test clock: the world also steps every this many seconds, so a test
+   *  that ticks N times spends N steps of known length. Default 60 (the
+   *  minute these tests were written against); null leaves the world to its
+   *  own events only. */
+  everySeconds?: number | null;
   /** What the stub Engine submits for a triggered tick. Defaults to nothing.
    *  The submission runs through the REAL `finalizeResolution`, which is the
    *  seam sanity settlement lands on. */
   resolveWith?: (context: EngineResolutionContext) => RawTickResolution;
   /** Uniform [0,1) driving every sanity roll finalization makes. */
   sanityRng?: () => number;
+  /** Stub for the Decisions unattended-process question. */
+  decideProcessesFn?: CreateTickEngineOptions["decideProcessesFn"];
+  /** Stub for the spot judgement's "did they move" gate. */
+  selectMovedFn?: CreateTickEngineOptions["selectMovedFn"];
+  decideStartsFn?: CreateTickEngineOptions["decideStartsFn"];
+  /** Stub for the spot judgement model call. */
+  judgeSpotsFn?: CreateTickEngineOptions["judgeSpotsFn"];
+  decidePremisesFn?: CreateTickEngineOptions["decidePremisesFn"];
 }
 
 export function makeIntegrationEngine(
@@ -58,7 +74,11 @@ export function makeIntegrationEngine(
     subsystemRegistry:
       opts.subsystemRegistry ?? createDefaultSubsystemRegistry(),
     scriptedEvents: [],
-    tickDurationMinutes: opts.tickDurationMinutes ?? 1,
+    decideProcessesFn: opts.decideProcessesFn,
+    selectMovedFn: opts.selectMovedFn,
+    decideStartsFn: opts.decideStartsFn,
+    judgeSpotsFn: opts.judgeSpotsFn,
+    decidePremisesFn: opts.decidePremisesFn,
     // Tests never hit the real LLM session: fail every triggered action
     // deterministically. Idle ticks never call this at all.
     resolveTickFn: async (context) => {
@@ -80,6 +100,14 @@ export function makeIntegrationEngine(
       };
     },
   });
+
+  const everySeconds = opts.everySeconds === undefined ? 60 : opts.everySeconds;
+  if (everySeconds !== null) {
+    engine.addEventSource({
+      name: "test-clock",
+      nextAt: (now) => addSeconds(now, everySeconds),
+    });
+  }
 
   return {
     dgsm,

@@ -38,12 +38,12 @@ import {
  *  is. Never its outcome — that comes when its time is spent. */
 export interface RawActionStart {
   actionId: string;
-  /** Set when the action starts, or when the Engine revises how long it will
-   *  take. The actor's proposedDurationTicks is advisory. Optional for an
-   *  action whose command carries an `utterance` and is nothing but its words:
-   *  code clocks that talk at one minute. A command that also attempts
-   *  something is clocked by what the Engine writes here, words or no words. */
-  resolvedDurationTicks?: number;
+  /** How long a non-travel action should take, in seconds, set when it
+   *  starts — by the model on the LLM path, or by code from the Decisions
+   *  duration bins. The actor's proposedDurationSeconds is advisory. `null`
+   *  (what the strict schema has a say command write) and absent mean the
+   *  same: no duration — a say is clocked by its words, travel by its route. */
+  resolvedDurationSeconds?: number | null;
   /** The bar for the skill the actor declared, set BEFORE any roll exists.
    *  Omitted when the declared skill does not fit, or no check is needed. */
   check?: RawCheck;
@@ -102,12 +102,13 @@ export interface RawCheck {
  * `reason` beside the enum. `outcome` is now that prose, and the only thing
  * an ending says.
  *
- * A pure-speech action never becomes one of these rows at all: the endings
- * phase decides it `mode: "pure_speech"`, and its `speech: true` occurrence is
- * the whole answer (who was addressed, who heard, and code carries the words).
- * Talk is delivered, not judged — but an action that carried a check was an
- * attempt, not talk, and it gets a result row. An unchecked, non-speaking
- * action with no new result gets an explicit null outcome and no occurrence.
+ * Words are not settled here: code delivers a command's words the moment
+ * they have been said (`speechDueAt`), as their own row, whatever the action
+ * goes on to do. A pure-speech action — the endings phase decides it
+ * `mode: "pure_speech"` — therefore ends with an explicit null outcome and no
+ * occurrence: its whole result was the words, already heard. An action that
+ * carried a check was an attempt, not talk, and it gets a result row. An
+ * unchecked action with no new result gets a null outcome and no occurrence.
  */
 export interface RawActionEnd {
   actionId: string;
@@ -167,8 +168,8 @@ export interface RawSanityCheck {
  * `refIds` — the type's one consumer was the outcome-waiver rule that no
  * longer exists, and the model kept typing rows `utterance` to hand-copy the
  * line (29 rejections) or left the array empty when the line was all there
- * was (2 dead ticks). Now the line is code's, the paragraph is the model's,
- * and `speech` says which kind of row this is. What came back is one narrow
+ * was (2 dead ticks). Now the line is code's — delivered when said, never by
+ * the settlement — and the paragraph is the model's. What came back is one narrow
  * field: per-perceiver grades, one for sight and one for hearing (they
  * travel differently: a closed door stops a look, not a shout) — not a
  * per-character subset of the facts. The paragraph stays single and
@@ -183,35 +184,26 @@ export interface RawPerceiver {
 }
 
 export interface RawOccurrence {
-  /** The actions this is the trace of — at least one. Every outcome or pure-speech ending
-   *  must be cited; a no_change ending must not be cited. Two rows cite the same action
+  /** The actions this is the trace of — at least one. Every outcome ending
+   *  must be cited; a pure_speech or no_change ending must not be cited. Two
+   *  rows cite the same action
    *  only when
    *  the audiences receive different FACTS in different places (the departure
    *  in one room, the landing in the courtyard); different degrees of one
    *  fact are ONE row with per-perceiver grades. These ids also address
    *  precise validation feedback about the row. */
   actionIds: string[];
-  /** `true`: this row IS a spoken line being delivered, and it is the whole
-   *  trace of an action the endings phase decided `mode: "pure_speech"`. Code
-   *  attaches the cited command's `utterance` verbatim; `content` is optional
-   *  (how it was said). Only for an action whose command carries an utterance,
-   *  and only when that action ends this tick. `false`: something happened —
-   *  `content` is required, and an action the endings phase gave an `outcome`
-   *  must be cited by a row of this kind. A moment that is both (a line spoken
-   *  while a cup changes hands) is two rows. */
-  speech: boolean;
-  /** Who it was said or done to. Required on a speech row (an empty list =
-   *  the room); on any other row code derives it from the command's target
-   *  refs when omitted. */
+  /** Who it was done to; code derives it from the command's target refs
+   *  when omitted. */
   targetIds?: string[];
   /** Everyone who receives any evidence of this row, one entry per character,
    *  each with the sight and hearing they actually reach. `content` is written
    *  at full objective detail regardless; the renderer degrades per grade. */
   perceivers: RawPerceiver[];
   sanityChecks?: RawSanityCheck[];
-  /** The objective, third-person paragraph. On a speech row: what the words
-   *  were NOT — how they were said, what the hands did, who turned. */
-  content?: string;
+  /** The objective, third-person paragraph of what happened. Never the
+   *  words someone said: code delivers those when they are said. */
+  content: string;
 }
 
 export interface RawTickResolution {
@@ -293,27 +285,28 @@ export const CHARACTER_OPS: OperationSpec[] = [
     },
   },
   {
-    kinds: ["spot"],
-    fields:
-      'spot:string — where in the place they now are, one short phrase; "" clears it',
-    schema: { properties: { spot: STR }, required: ["spot"] },
-  },
-  {
     kinds: ["setAppearance"],
     fields:
-      "appearance:string — REPLACES the character's whole appearance prose (what anyone looking at them sees: build, face, hair, clothes, marks). Keep every part still true, change only what really changed — a shaved beard, a scar that will stay, a coat they now wear. A passing state (blood on the hands, soaked clothes, a bandage) is a condition, not something to add here — but when the appearance you were given already states a bodily state and this tick undid it (a wound now dressed, a face now washed), rewriting that sentence here is the only way the world stops reading the old claim as current",
-    schema: { properties: { appearance: STR }, required: ["appearance"] },
+      'appearance:string — REPLACES the character\'s whole appearance prose (what anyone looking at them sees: build, face, hair, clothes, marks). Keep every part still true, change only what really changed — a shaved beard, a scar that will stay, a coat they now wear. A passing state (blood on the hands, soaked clothes, a bandage) is a condition, not something to add here — but when the appearance you were given already states a bodily state and this tick undid it (a wound now dressed, a face now washed), rewriting that sentence here is the only way the world stops reading the old claim as current. epithet:string — what a stranger calls them at first sight, in a few words of what anyone can see, in the narration language ("the grey-haired old woman") — never their name or anything out of plain view, as it stands with this appearance: copy the current epithet when what is seen first did not change',
+    schema: {
+      properties: { appearance: STR, epithet: STR },
+      required: ["appearance", "epithet"],
+    },
   },
   {
     kinds: ["addCondition"],
     fields:
-      "condition:{id:string, description:string} — description must state an objective, persistent, independently observable/verifiable state and the important mental or physical function it makes impossible or severely impairs; never a thought, feeling, mood, attitude, opinion, suspicion, relationship stance, or recognition",
+      'condition:{id:string, description:string, epithet:string|null} — description must state an objective, persistent, independently observable/verifiable state and the important mental or physical function it makes impossible or severely impairs; never a thought, feeling, mood, attitude, opinion, suspicion, relationship stance, or recognition. epithet: when this condition changes what a stranger calls them at first sight, in a few words of what anyone can see, in the narration language ("the grey-haired old woman") — never their name or anything out of plain view ("the man slumped on the floor, covered in blood"), it while the condition lasts; null when a stranger\'s first sight of them is unchanged',
     schema: {
       properties: {
         condition: {
           type: "object",
-          properties: { id: STR, description: STR },
-          required: ["id", "description"],
+          properties: {
+            id: STR,
+            description: STR,
+            epithet: { type: ["string", "null"] },
+          },
+          required: ["id", "description", "epithet"],
           additionalProperties: false,
         },
       },
@@ -444,7 +437,7 @@ export const ITEM_OPS: OperationSpec[] = [
   {
     kinds: ["move"],
     fields:
-      "from:<current holder, exactly as the Items section shows it>, to:<\"scene:<placeId>\" for a place — a vehicle interior scene included — or a bare characterId> (one holder grammar, same as create.location), placement:string, container:string — to a place: placement is where it was set down (\"on the counter\", \"in the road\") and container is \"\" unless it was put inside something that hides it; to a character: both \"\". What sits in a moved container goes with it by itself. If the item is a FIXTURE the FROM place's setting cites, the same submission must rewrite that setting (scene setSetting) — the setting must not keep pointing at what left",
+      'from:<current holder, exactly as the Items section shows it>, to:<"scene:<placeId>" for a place — a vehicle interior scene included — or a bare characterId> (one holder grammar, same as create.location), placement:string, container:string — to a place: placement is where it was set down ("on the counter", "in the road") and container is "" unless it was put inside something that hides it; to a character: both "". What sits in a moved container goes with it by itself. If the item is a FIXTURE the FROM place\'s setting cites, the same submission must rewrite that setting (scene setSetting) — the setting must not keep pointing at what left',
     schema: {
       properties: { from: STR, to: STR, placement: STR, container: STR },
       required: ["from", "to", "placement", "container"],
@@ -453,7 +446,7 @@ export const ITEM_OPS: OperationSpec[] = [
   {
     kinds: ["place"],
     fields:
-      "placement:string, container:string — the item stays at its place but is now somewhere else in it: moved along the counter, put into a drawer (container = the drawer's item id), taken out of one (container \"\"). Opening or shutting a container is a set {description} on the container, not this. A fixture given a placement becomes a loose thing: the same submission rewrites the setting (scene setSetting) to drop its citation",
+      'placement:string, container:string — the item stays at its place but is now somewhere else in it: moved along the counter, put into a drawer (container = the drawer\'s item id), taken out of one (container ""). Opening or shutting a container is a set {description} on the container, not this. A fixture given a placement becomes a loose thing: the same submission rewrites the setting (scene setSetting) to drop its citation',
     schema: {
       properties: { placement: STR, container: STR },
       required: ["placement", "container"],
@@ -550,18 +543,13 @@ export const OCCURRENCE_ITEM = {
       items: { type: "string" },
       minItems: 1,
       description:
-        "The action(s) this is the trace of — at least one. Every id under the trigger's `ending` MUST be cited by at least one occurrence, of the kind its endings-phase decision calls for — a decision nothing cites is refused. Separate rows may cite one action for distinct facts (its speech and physical result, or the shove in one room and landing elsewhere); different grades of the same fact belong in ONE row.",
-    },
-    speech: {
-      type: "boolean",
-      description:
-        "true = a spoken line delivered THIS tick — only for an id under the trigger's `endingWithUtterance` (its command carries the words and it ends now; a starting action's words are not said yet). Code attaches the cited command's `utterance` word for word, `content` is optional (how it was said), and this row is the WHOLE trace of an action the endings phase decided `mode: \"pure_speech\"` — the words are delivered, not judged; whatever the action attempted besides speaking was judged in its outcome. false = something happened: `content` is required, and an action the endings phase gave an `outcome` must be cited by a row of this kind. A line spoken while a hand does something is TWO rows, one of each.",
+        "The action(s) this is the trace of — at least one. Every id the endings phase decided `outcome` MUST be cited by at least one row — a result nothing cites is refused; a pure_speech or no_change ending must not be cited (words are delivered by code when they are said). Separate rows may cite one action for distinct facts (the shove in one room and the landing elsewhere); different grades of the same fact belong in ONE row.",
     },
     targetIds: {
       type: "array",
       items: { type: "string" },
       description:
-        "Who it was said or done to. REQUIRED on a speech row — the people addressed; an empty list means the room. Elsewhere optional: omitted, code takes the command's target refs.",
+        "Who it was done to. Optional: omitted, code takes the command's target refs.",
     },
     perceivers: {
       type: "array",
@@ -588,7 +576,7 @@ export const OCCURRENCE_ITEM = {
         additionalProperties: false,
       },
       description:
-        "Everyone who receives ANY evidence of this row, one entry per character, each with a sight and a hearing grade (never both none). Geography, environment, barriers, the concrete action and observer conditions decide both the list and the grades — sight needs a line of sight and light, hearing passes walls and closed doors weakened and is masked by noise; target and participant do not imply perceiver. Write `content` at FULL objective detail regardless of who is listed — the renderer degrades it per grade. Never split a row by degree: rows are split only when audiences receive different FACTS (the shove in one room, the landing in the courtyard). On a speech row: the listener beside her → sight clear, hearing clear; an onlooker who saw her lean close but caught nothing → sight clear, hearing muffled or faint; someone through the wall → sight none, hearing faint; someone in the dark room → sight none, hearing clear.",
+        "Everyone who receives ANY evidence of this row, one entry per character, each with a sight and a hearing grade (never both none). Geography, environment, barriers, the concrete action and observer conditions decide both the list and the grades — sight needs a line of sight and light, hearing passes walls and closed doors weakened and is masked by noise; target and participant do not imply perceiver. Write `content` at FULL objective detail regardless of who is listed — the renderer degrades it per grade. Never split a row by degree: rows are split only when audiences receive different FACTS (the shove in one room, the landing in the courtyard). A glass knocked off a bar: the barman beside it → sight clear, hearing clear; someone across the room looking the other way → sight none, hearing clear; someone through the wall → sight none, hearing faint.",
     },
     // Declared here, rolled by code. The count and minute bounds live in the
     // validator and in these descriptions, not as schema keywords: strict mode
@@ -636,10 +624,10 @@ export const OCCURRENCE_ITEM = {
     content: {
       type: "string",
       description:
-        "Write this LAST. One objective, third-person paragraph of what happened — world-true, no character-perspective wording, no reasoning, no corrections: settle who did what before writing it. REQUIRED when speech is false. On a speech row, optional: what the words were NOT — the speaker's supported delivery or accompanying gesture. A listener turning to look needs its own established source. Never the words themselves: code adds them, and never an invented reply. No summary of pending speech, replay of an earlier event, or unsupported completion of an ongoing plan. Position and ownership claims must agree with the accepted state. When this row shows an item coming into being (`create`) or an unnoticed item being found, write its [id] right after its name — that tag is the only way the people who perceive this row can point at it afterwards.",
+        "Write this LAST. One objective, third-person paragraph of what happened — world-true, no character-perspective wording, no reasoning, no corrections: settle who did what before writing it. Never words anyone says — code delivers spoken words when they are said — and never an invented reply. A listener turning to look needs its own established source. No summary of pending speech, replay of an earlier event, or unsupported completion of an ongoing plan. Position and ownership claims must agree with the accepted state. When this row shows an item coming into being (`create`) or an unnoticed item being found, write its [id] right after its name — that tag is the only way the people who perceive this row can point at it afterwards.",
     },
   },
-  required: ["actionIds", "speech", "perceivers"],
+  required: ["actionIds", "perceivers", "content"],
   additionalProperties: false,
 } as const;
 
@@ -657,15 +645,15 @@ const SUBMISSION_PROPERTIES = {
   starting: {
     type: "array",
     description:
-      "Actions that BEGIN this tick — the ids the trigger section lists under `starting`. For a non-travel action: how long it should take and how hard it is. For travel: only the route (and vehicle) — the clock is derived from it. Never an outcome: its time has not been spent yet. A starting action's `utterance` is not spoken yet either: it is delivered when the action ends and the id returns under `endingWithUtterance`, not necessarily next minute. Write no occurrence for a starting id.",
+      "Actions that BEGIN this tick — the ids the trigger section lists under `starting`. For a non-travel action: how long it should take and how hard it is. For travel: only the route (and vehicle) — the clock is derived from it. Never an outcome: its time has not been spent yet. A starting action's `utterance` is not the Engine's to deliver: code delivers it the moment it has been said. Write no occurrence for a starting id.",
     items: {
       type: "object",
       properties: {
         actionId: { type: "string" },
-        resolvedDurationTicks: {
-          type: "integer",
+        resolvedDurationSeconds: {
+          type: ["integer", "null"],
           description:
-            "How long the action SHOULD take, a whole number of minutes, at least 1. REQUIRED for every non-travel action. Judge the ATTEMPT, not the sentence: a command that is nothing but its words takes 1; a command that also does something — treats a wound, works a lock, pries, deceives, watches — takes the attempt's minutes, whatever it says while doing it. OMIT when `movement` is set — travel time is derived from the route and anything you write here is overridden. You never state elapsed time — code advances progress from the clock.",
+            "How long the action SHOULD take, in whole seconds, from 5 to 604800 (seven days). REQUIRED for every non-travel action. Judge the ATTEMPT at the scale of seconds: getting up from a chair takes about 10, setting a cup down 5, searching a drawer 60, dressing a wound 300 — and a command that also does something takes the time of what it does, whatever it says while doing it. null for a command marked `say`: code clocks its words. Absent when `movement` is set — travel time is derived from the route. You never state elapsed time — code advances progress from the clock.",
         },
         check: {
           type: "object",
@@ -695,7 +683,7 @@ const SUBMISSION_PROPERTIES = {
         },
         movement: {
           type: "object",
-          description: `REQUIRED whenever the actor deliberately travels along the world's connected ways — a 40-minute haul or one step into the next room alike; a single adjacent waypoint is a complete route. Forced or discontinuous displacement (thrown, dragged, knocked through an opening, falling, jumping directly through a window) uses a character position change instead. A duration alone moves nobody, and no outcome or occurrence may put hands on what the applied position cannot reach. ${STATED_ROUTE_RULE} Each waypoint is adjacent to the previous; the last is the destination. Ground only what their words carry (stepping out of the current room onto its street is an implied first hop). A character who did not say how to get somewhere walks only as far as their words go, and re-decides there. Code derives travel time from the route (walk or drive): omit resolvedDurationTicks for pure travel.`,
+          description: `REQUIRED whenever the actor deliberately travels along the world's connected ways — a 40-minute haul or one step into the next room alike; a single adjacent waypoint is a complete route. Forced or discontinuous displacement (thrown, dragged, knocked through an opening, falling, jumping directly through a window) uses a character position change instead. A duration alone moves nobody, and no outcome or occurrence may put hands on what the applied position cannot reach. ${STATED_ROUTE_RULE} Each waypoint is adjacent to the previous; the last is the destination. Ground only what their words carry (stepping out of the current room onto its street is an implied first hop). A character who did not say how to get somewhere walks only as far as their words go, and re-decides there. Code derives travel time from the route (walk or drive): omit resolvedDurationSeconds for pure travel.`,
           properties: {
             route: {
               type: "array",
@@ -744,7 +732,7 @@ const SUBMISSION_PROPERTIES = {
   occurrences: {
     type: "array",
     description:
-      "Every objective thing that happened this tick, one flat row and one paragraph each: the trace of every outcome or pure-speech decision (never cite a no_change ending; otherwise cite its action in `actionIds` — an `outcome` decision no `speech: false` row cites is refused), one `speech: true` row for each id under `endingWithUtterance` (those are the only spoken lines delivered this tick — the row IS the answer for that action, code adds the words; a starting action's utterance is not said yet and gets no row), and anything else worth perceiving (speech false) — a noise, a visible attempt in progress. Write each row's `content` last. Content is world-true, third-person, no character-perspective wording.",
+      "Every objective thing that happened this tick, one flat row and one paragraph each: the trace of every outcome decision (cite its action in `actionIds` — an `outcome` decision no row cites is refused; never cite a pure_speech or no_change ending), and anything else worth perceiving — a noise, a visible attempt in progress. Spoken words are never a row here: code delivers them the moment they are said. Write each row's `content` last. Content is world-true, third-person, no character-perspective wording.",
     items: OCCURRENCE_ITEM,
   },
 } as const;
@@ -758,17 +746,17 @@ const SUBMISSION_PROPERTIES = {
  * The element schemas are exported beside the lists for callers that wrap a
  * row in a different array.
  */
-// Two closed wire branches make the timing choice structural. New non-travel
-// submissions explicitly carry 1 for plain talk or the assessed duration for
-// an attempt, whether or not the command also carries words.
-const { movement, resolvedDurationTicks, ...startCommon } =
+// Two closed wire branches make the timing choice structural: a non-travel
+// row carries its assessed seconds (null for a say command, which code clocks
+// by its words), a travel row its route.
+const { movement, resolvedDurationSeconds, ...startCommon } =
   SUBMISSION_PROPERTIES.starting.items.properties;
 export const STARTING_ITEM = {
   anyOf: [
     {
       type: "object",
-      properties: { ...startCommon, resolvedDurationTicks },
-      required: ["actionId", "resolvedDurationTicks"],
+      properties: { ...startCommon, resolvedDurationSeconds },
+      required: ["actionId", "resolvedDurationSeconds"],
       additionalProperties: false,
     },
     {
@@ -816,7 +804,7 @@ export const OCCURRENCE_ITEM_CODE_PERCEIVERS = {
       },
     },
   },
-  required: ["actionIds", "speech"],
+  required: ["actionIds", "content"],
 };
 export const OCCURRENCES_LIST_CODE_PERCEIVERS = {
   ...SUBMISSION_PROPERTIES.occurrences,

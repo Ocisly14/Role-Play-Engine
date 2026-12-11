@@ -11,14 +11,15 @@ import {
   ACTION_ENTITY_KINDS,
   type ActToolArgs,
   type ActionObjectRef,
+  MAX_DURATION_SECONDS,
+  MIN_DURATION_SECONDS,
 } from "./types.js";
 
-/** Bounds for the actor-proposed duration. 1 tick = 1 in-world minute; the
- *  cap only rejects absurd submissions — the Engine owns real durations. */
-export const MIN_PROPOSED_DURATION_TICKS = 1;
-// Seven days: the longest an action can be judged to take (the start
-// judgement's duration bins end there), so an actor can say so honestly.
-export const MAX_PROPOSED_DURATION_TICKS = 10080;
+/** Bounds for the actor-proposed duration, in seconds — the span an action
+ *  can be judged to take, so an actor can say either end honestly. The cap
+ *  only rejects absurd submissions — the Engine owns real durations. */
+export const MIN_PROPOSED_DURATION_SECONDS = MIN_DURATION_SECONDS;
+export const MAX_PROPOSED_DURATION_SECONDS = MAX_DURATION_SECONDS;
 
 export type CommandRejectionCode =
   | "invalid_description"
@@ -27,7 +28,8 @@ export type CommandRejectionCode =
   | "invalid_duration"
   | "invalid_skill"
   | "invalid_utterance"
-  | "invalid_sleep";
+  | "invalid_sleep"
+  | "invalid_say";
 
 /** What the world contains, for the two id spaces that are global and stable.
  *  Only existence: reachability is not a boundary question. */
@@ -90,19 +92,22 @@ export function validateActArgs(
     refs.push(ref.ref);
   }
 
-  const rawDuration = args.proposedDurationTicks;
+  // Optional: an actor who gave no estimate is not given one. A number the
+  // actor did not say would anchor the Engine on it.
+  const rawDuration = args.proposedDurationSeconds;
   const duration =
     typeof rawDuration === "number" && Number.isInteger(rawDuration)
       ? rawDuration
       : Number.NaN;
   if (
-    Number.isNaN(duration) ||
-    duration < MIN_PROPOSED_DURATION_TICKS ||
-    duration > MAX_PROPOSED_DURATION_TICKS
+    rawDuration !== undefined &&
+    (Number.isNaN(duration) ||
+      duration < MIN_PROPOSED_DURATION_SECONDS ||
+      duration > MAX_PROPOSED_DURATION_SECONDS)
   ) {
     return reject(
       "invalid_duration",
-      `\`proposedDurationTicks\` must be an integer between ${MIN_PROPOSED_DURATION_TICKS} and ${MAX_PROPOSED_DURATION_TICKS} (got: ${JSON.stringify(rawDuration)})`
+      `\`proposedDurationSeconds\` must be a whole number of seconds between ${MIN_PROPOSED_DURATION_SECONDS} and ${MAX_PROPOSED_DURATION_SECONDS} (got: ${JSON.stringify(rawDuration)})`
     );
   }
 
@@ -144,16 +149,33 @@ export function validateActArgs(
   }
   const sleep = args.sleep === true ? true : undefined;
 
+  if (args.say !== undefined && typeof args.say !== "boolean") {
+    return reject("invalid_say", "`say` must be a boolean when present");
+  }
+  const say = args.say === true ? true : undefined;
+  if (say && (utterance === undefined || utterance.trim() === "")) {
+    return reject("invalid_say", "a say command needs its words");
+  }
+  if (say && skillId !== undefined && skillId.toLowerCase() !== "languages") {
+    return reject(
+      "invalid_say",
+      "saying something uses no skill but a learned tongue (Languages)"
+    );
+  }
+
   return {
     ok: true,
     args: {
       description,
       objectRefs: refs,
-      proposedDurationTicks: duration,
+      ...(rawDuration !== undefined
+        ? { proposedDurationSeconds: duration }
+        : {}),
       ...(skillId !== undefined ? { skillId } : {}),
       ...(language !== undefined ? { language } : {}),
       ...(utterance !== undefined ? { utterance } : {}),
       ...(sleep !== undefined ? { sleep } : {}),
+      ...(say !== undefined ? { say } : {}),
     },
   };
 }

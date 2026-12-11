@@ -1214,12 +1214,19 @@ export class DynamicGameStateManager {
    * so one write reaches them all. An empty string is refused upstream by
    * the validator; here it is simply ignored rather than blanking a face.
    */
-  setCharacterAppearance(characterId: string, appearance: string): void {
+  setCharacterAppearance(
+    characterId: string,
+    appearance: string,
+    epithet?: string
+  ): void {
     const trimmed = appearance.trim();
     if (!trimmed) return;
     const profile = this.getNpcProfile(characterId);
     if (!profile) return;
     profile.appearance = trimmed;
+    // The epithet is the appearance at a glance: written with it, or left.
+    const glance = epithet?.trim();
+    if (glance) profile.epithet = glance;
   }
 
   getCharactersOnRoad(

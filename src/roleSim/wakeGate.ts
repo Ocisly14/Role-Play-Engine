@@ -14,6 +14,7 @@
 //
 // Everything here is pure or self-contained; the controller wires it in.
 
+import { isOnset } from "../engine/actions/onsetOccurrences.js";
 import type { Occurrence } from "../engine/actions/types.js";
 import type { FastPathMode } from "../engine/shared/fastPath.js";
 import {
@@ -40,12 +41,22 @@ export interface WakeFacts {
 /**
  * Why this character must be woken without asking, or null when the gate may
  * decide. Missing someone who was spoken to is the costly error; these are
- * the cases where it cannot be risked.
+ * the cases where it cannot be risked: their own action ended, they have no
+ * history yet, a result or words named them, or words to the room reached
+ * them clearly. Someone merely starting something (an onset) is not among
+ * them.
  */
 export function hardWakeReason(f: WakeFacts): string | null {
   if (f.ownActionEnded) return "own action ended";
   if (!f.hasHistory) return "no perception history yet";
   for (const occ of f.occurrences) {
+    // Someone only beginning something has done nothing to anyone yet: the
+    // character it names is left to the gate, as listening already leaves
+    // them (the controller's "done to you" is a result or words, never an
+    // onset). Counted as addressed, every onset in a two-person scene woke
+    // the other one forced — 14 of 75 decisions in one run were a
+    // `continue` one or two seconds into their own action (2026-12-05).
+    if (isOnset(occ)) continue;
     // Participants include whoever a line was addressed to (role "target").
     if (occ.participants.some((p) => p.characterId === f.npcId)) {
       return "a participant in an occurrence";

@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 import type { DynamicGameStateManager } from "../../../state/DynamicGameState.js";
 import { type RoadNode, buildTopology } from "../../../state/topologyTypes.js";
 import type { DynamicScene } from "../../../state/types.js";
-import { advanceMovement, initMovementRuntime } from "../movementRuntime.js";
+import {
+  type MovementRuntimeState,
+  advanceMovement,
+  initMovementRuntime,
+  secondsToNextStepBoundary,
+} from "../movementRuntime.js";
 
 // J_A ══ R_MAIN(4′) ══ J_B ══ R_EAST(3′) ══ J_C ; S_HOME hangs off J_A.
 const scenes = new Map<string, DynamicScene>([
@@ -150,7 +155,7 @@ describe("route-of-waypoints movement", () => {
 
     let status = "moving";
     for (let i = 0; i < 6 && status === "moving"; i += 1) {
-      status = advanceMovement(dgsm, "npc_1", result.state).status;
+      status = advanceMovement(dgsm, "npc_1", result.state, 60).status;
     }
     expect(status).toBe("arrived");
   });
@@ -168,7 +173,7 @@ describe("route-of-waypoints movement", () => {
     let status = "moving";
     let guard = 0;
     while (status === "moving" && guard < 10) {
-      const advanced = advanceMovement(dgsm, "npc_1", result.state);
+      const advanced = advanceMovement(dgsm, "npc_1", result.state, 60);
       status = advanced.status;
       for (const change of advanced.stateChanges) {
         expect(change.kind).toBe("vehicle.position");
@@ -218,7 +223,7 @@ describe("route-of-waypoints movement", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     dgsm.__positions.set("npc_1", { type: "scene", sceneId: "J_A" });
-    const advanced = advanceMovement(dgsm, "npc_1", result.state);
+    const advanced = advanceMovement(dgsm, "npc_1", result.state, 60);
     expect(advanced.status).toBe("blocked");
     expect(advanced.blockedReason).toContain("not inside");
   });
@@ -235,7 +240,7 @@ describe("route-of-waypoints movement", () => {
     let status = "moving";
     let guard = 0;
     while (status === "moving" && guard < 20) {
-      const advanced = advanceMovement(dgsm, "npc_1", state);
+      const advanced = advanceMovement(dgsm, "npc_1", state, 60);
       status = advanced.status;
       const last = advanced.stateChanges.at(-1);
       if (last?.kind === "character.position") {
@@ -266,7 +271,7 @@ describe("passBlockedConnectionId", () => {
     const stopped = initMovementRuntime(dgsm, "npc_1", ["J_A"]);
     expect(stopped.ok).toBe(true);
     if (!stopped.ok) return;
-    expect(advanceMovement(dgsm, "npc_1", stopped.state)).toMatchObject({
+    expect(advanceMovement(dgsm, "npc_1", stopped.state, 60)).toMatchObject({
       status: "blocked",
       blockedReason: "blocked: snowdrifts",
     });
@@ -281,7 +286,7 @@ describe("passBlockedConnectionId", () => {
     expect(through.ok).toBe(true);
     if (!through.ok) return;
     expect(through.state.passBlockedConnectionId).toBe("connection.home.ja");
-    const advanced = advanceMovement(dgsm, "npc_1", through.state);
+    const advanced = advanceMovement(dgsm, "npc_1", through.state, 60);
     expect(advanced.status).toBe("arrived");
     expect(through.state.passBlockedConnectionId).toBeUndefined();
     expect(advanced.stateChanges.at(-1)).toMatchObject({
@@ -303,11 +308,56 @@ describe("passBlockedConnectionId", () => {
     );
     expect(through.ok).toBe(true);
     if (!through.ok) return;
-    const advanced = advanceMovement(dgsm, "npc_1", through.state);
+    const advanced = advanceMovement(dgsm, "npc_1", through.state, 60);
     expect(advanced).toMatchObject({
       status: "blocked",
       blockedReason: "blocked: washed out",
     });
     expect(through.state.passBlockedConnectionId).toBe("connection.home.ja");
+  });
+});
+
+describe("movement by the seconds spent", () => {
+  const at = (sceneId: string) => ({ type: "scene" as const, sceneId });
+  const walk = (minutes: number[]): MovementRuntimeState => ({
+    route: ["S_END"],
+    currentLegIndex: 0,
+    destinationId: "S_END",
+    targetPosition: at("S_END"),
+    routeSnapshot: minutes.map((m, i) => ({
+      kind: "to_scene" as const,
+      from: at(`S_${i}`),
+      to: at(i === minutes.length - 1 ? "S_END" : `S_${i + 1}`),
+      durationMinutes: m,
+    })),
+    currentStepIndex: 0,
+    secondsIntoStep: 0,
+  });
+  const noWorld = {} as DynamicGameStateManager;
+
+  it("crosses two short steps in one 90-second advance", () => {
+    const state = walk([40 / 60, 40 / 60, 1]);
+    const advanced = advanceMovement(noWorld, "npc_1", state, 90);
+    expect(advanced.status).toBe("moving");
+    expect(state.currentStepIndex).toBe(2);
+    expect(state.secondsIntoStep).toBe(10);
+    expect(advanced.stateChanges.at(-1)).toMatchObject({
+      kind: "character.position",
+    });
+  });
+
+  it("arrives in the advance that spends the last step", () => {
+    const state = walk([0.5]);
+    expect(advanceMovement(noWorld, "npc_1", state, 30).status).toBe("arrived");
+  });
+
+  it("secondsToNextStepBoundary is the rest of the current step", () => {
+    const state = walk([1]);
+    state.secondsIntoStep = 20;
+    expect(secondsToNextStepBoundary(state)).toBe(40);
+  });
+
+  it("is 0 with a zero-duration step at the cursor", () => {
+    expect(secondsToNextStepBoundary(walk([0, 1]))).toBe(0);
   });
 });

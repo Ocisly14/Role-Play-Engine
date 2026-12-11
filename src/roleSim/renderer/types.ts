@@ -23,8 +23,8 @@ export type OwnActionState =
       kind: "ongoing";
       description: string;
       startedAt?: GameTime;
-      progressMinutes: number;
-      resolvedDurationTicks?: number;
+      progressSeconds: number;
+      durationSeconds?: number;
       /** The command carries an utterance that code has NOT delivered yet —
        *  it lands when the action ends. The renderer must not narrate the
        *  words as said. Measured: told only the description ("answering the

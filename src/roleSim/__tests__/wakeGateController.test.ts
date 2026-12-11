@@ -37,6 +37,7 @@ const NOW = "1923-04-02T09:05:00";
 function report(overrides: Partial<TickReport> = {}): TickReport {
   return {
     gameDateTime: NOW,
+    elapsedSeconds: 60,
     transitions: [],
     occurrences: [],
     commits: [],
@@ -77,11 +78,11 @@ function live(
       issuedSceneId: "SCN_1",
       description: "reading",
       objectRefs: [],
-      proposedDurationTicks: 30,
+      proposedDurationSeconds: 1800,
     },
     status: "active",
     submittedAt: "t",
-    progressMinutes: 1,
+    progressSeconds: 60,
     ...extra,
   };
 }
@@ -102,6 +103,7 @@ function harness(liveActions: EngineAction[] = []) {
       status: "queued",
     })),
     requestInterruption: vi.fn(),
+    addEventSource: vi.fn(() => () => undefined),
   };
   const dgsm = {
     getState: () => ({
@@ -205,7 +207,7 @@ describe("wake gate wiring", () => {
             actorId: "npc_1",
             from: "active",
             to: "completed",
-            progressDeltaMinutes: 1,
+            progressDeltaSeconds: 60,
           },
         ],
       })

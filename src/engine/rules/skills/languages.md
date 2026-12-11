@@ -3,9 +3,9 @@ id: languages
 title: "Languages"
 description: "Read, write, speak, translate, or interpret languages and specialized registers."
 durationGuidance:
-  default: 10
-  range: "2-120"
-  notes: "a short passage or a brief spoken translation 2-5 min; a conversation or a dense archaic text 15-30 min; a full document or book-length translation 60-120 min; plain talk takes one minute; checked translation or comprehension uses the assessed task duration and any utterance is delivered only when it ends"
+  default: 600
+  range: "10-7200"
+  notes: "a brief spoken translation 10-30 s; a short passage 2-5 min; a conversation or a dense archaic text 15-30 min; a full document or book-length translation 60-120 min; plain talk is words alone, clocked by the time it takes to say; checked translation or comprehension uses the assessed task duration and any utterance is delivered only when it ends"
 ---
 
 # Languages guidance

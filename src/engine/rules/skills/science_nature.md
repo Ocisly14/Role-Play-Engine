@@ -3,9 +3,9 @@ id: science_nature
 title: "Science & Nature"
 description: "Apply natural history and scientific reasoning, including biology, chemistry, and physics."
 durationGuidance:
-  default: 10
-  range: "1-60"
-  notes: "a quick specimen or reagent identification 3-5 min; a measurement, assay, or dissection 15-30 min; a synthesis or extended study 45-60 min"
+  default: 600
+  range: "30-3600"
+  notes: "a quick specimen or reagent identification 30 s-5 min; a measurement, assay, or dissection 15-30 min; a synthesis or extended study 45-60 min"
 ---
 
 # Science & Nature guidance

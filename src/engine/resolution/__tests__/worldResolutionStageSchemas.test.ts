@@ -289,7 +289,7 @@ describe("what the split bought", () => {
   const UNIFIED_EFFECT_BRANCHES = 19;
 
   it.each([
-    ["characterChanges", CHARACTER_OPS, 7],
+    ["characterChanges", CHARACTER_OPS, 6],
     ["itemChanges", ITEM_OPS, 5],
     ["sceneChanges", SCENE_OPS, 7],
   ] as Array<[ResolutionPhase, typeof CHARACTER_OPS, number]>)(
@@ -321,7 +321,7 @@ describe("what the split bought", () => {
     }
     expect(
       RESOLUTION_PHASES.map((p) => optionalsOf(schemaOf(p)).length)
-    ).toEqual([7, 0, 0, 9, 5, 4]);
+    ).toEqual([7, 0, 0, 9, 5, 3]);
   });
 
   it("stays inside the strict keyword subset", () => {

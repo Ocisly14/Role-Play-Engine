@@ -467,3 +467,40 @@ describe("weather.set — a script easing the storm it raised", () => {
     expect(out.filter((c) => c.kind === "event.emit")).toHaveLength(0);
   });
 });
+
+describe("ScriptedEventRunner.nextCheckAt", () => {
+  it("is a minute ahead while any event can still fire, null once every event is terminal", () => {
+    const dgsm = makeDgsm();
+    const runner = new ScriptedEventRunner([restock]);
+    const now = "1985-07-08T01:59:00";
+    // Not yet initialised: it can still fire.
+    expect(runner.nextCheckAt(dgsm, now)).toBe("1985-07-08T02:00:00");
+    dgsm.setScriptedEventState("evt_restock", {
+      id: "evt_restock",
+      status: "pending",
+      scheduledCompleteTick: null,
+      trackerStates: {},
+    });
+    expect(runner.nextCheckAt(dgsm, now)).toBe("1985-07-08T02:00:00");
+    dgsm.setScriptedEventState("evt_restock", {
+      id: "evt_restock",
+      status: "completed",
+      scheduledCompleteTick: null,
+      trackerStates: {},
+    });
+    expect(runner.nextCheckAt(dgsm, now)).toBeNull();
+    dgsm.setScriptedEventState("evt_restock", {
+      id: "evt_restock",
+      status: "disabled",
+      scheduledCompleteTick: null,
+      trackerStates: {},
+    });
+    expect(runner.nextCheckAt(dgsm, now)).toBeNull();
+  });
+
+  it("is null with no events", () => {
+    expect(
+      new ScriptedEventRunner([]).nextCheckAt(makeDgsm(), "1985-07-08T01:59:00")
+    ).toBeNull();
+  });
+});

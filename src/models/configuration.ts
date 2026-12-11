@@ -97,7 +97,7 @@ export const models: Models = {
         temperature: 0.7,
       },
       [ModelClass.MEDIUM]: {
-        name: process.env.MEDIUM_GOOGLE_MODEL || "gemini-2.5-flash",
+        name: process.env.MEDIUM_GOOGLE_MODEL || "gemini-4-hydrogen",
         stop: [],
         maxOutputTokens: 8192,
         frequency_penalty: 0.4,
@@ -105,7 +105,7 @@ export const models: Models = {
         temperature: 0.7,
       },
       [ModelClass.LARGE]: {
-        name: process.env.LARGE_GOOGLE_MODEL || "gemini-2.5-pro",
+        name: process.env.LARGE_GOOGLE_MODEL || "gemini-3.1-pro-preview",
         stop: [],
         maxOutputTokens: 8192,
         frequency_penalty: 0.4,

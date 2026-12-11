@@ -84,7 +84,6 @@ export function makeEngine(
     dgsm,
     scriptedEvents: [],
     subsystemRegistry: reg,
-    tickDurationMinutes: 1,
     codeTools: new CodeToolRegistry(),
     resolveTickFn: vi.fn(),
     ...extra,

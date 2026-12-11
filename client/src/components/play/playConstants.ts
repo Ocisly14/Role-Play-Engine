@@ -57,6 +57,50 @@ export function formatGameTime(iso: string | undefined | null): string {
   return m ? `${m[1]} ${m[2]}` : iso;
 }
 
+/** Where the game clock stands `elapsedMs` of real time after `status` was
+ *  read. The world steps from event to event; between two steps, while it
+ *  runs at the player's speed (s game minutes per real minute = s game
+ *  seconds per real second), the clock moves on — but never past the
+ *  instant the next step runs to. Stopped, following through, or without a
+ *  next step: the clock stands where the last step left it. */
+export function interpolateClock(
+  status: {
+    state: string;
+    currentDateTime: string;
+    nextEventAt?: string;
+    speed?: number;
+    followingThrough?: boolean;
+  },
+  elapsedMs: number
+): string {
+  const { currentDateTime, nextEventAt, speed } = status;
+  if (
+    status.state !== "running" ||
+    status.followingThrough ||
+    !speed ||
+    !nextEventAt ||
+    nextEventAt <= currentDateTime
+  ) {
+    return currentDateTime;
+  }
+  const from = Date.parse(`${currentDateTime}Z`);
+  const to = Date.parse(`${nextEventAt}Z`);
+  if (Number.isNaN(from) || Number.isNaN(to)) return currentDateTime;
+  const moved = Math.floor((Math.max(0, elapsedMs) / 1000) * speed) * 1000;
+  return new Date(Math.min(to, from + moved)).toISOString().slice(0, 19);
+}
+
+/** A span of seconds in Chinese: "40 秒", "12 分钟", "2 小时 5 分钟". */
+export function formatSpan(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} 秒`;
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) return `${minutes} 分钟`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h} 小时` : `${h} 小时 ${m} 分钟`;
+}
+
 /** Only the clock part, "HH:mm". */
 export function formatClock(iso: string | undefined | null): string {
   if (!iso) return "";

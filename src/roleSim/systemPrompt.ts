@@ -8,6 +8,7 @@ import { buildSkillCatalogPrompt } from "../engine/rules/skillReference.js";
 import { actDoc } from "./tools/act.js";
 import { askFriendDoc } from "./tools/askFriend.js";
 import { continueDoc } from "./tools/continue.js";
+import { sayDoc } from "./tools/say.js";
 import { sleepFieldDoc } from "./tools/sleepField.js";
 import { writeMemoryDoc } from "./tools/writeMemory.js";
 
@@ -47,8 +48,8 @@ hands, what is at hand) or look for it as an action of its own.`;
 
 const TURN_SHAPE = `## Tools
 
-**Every turn ends with exactly one \`act\` or \`continue\`.** They are the only
-tools that end a turn, and one of them is always required. A turn is your
+**Every turn ends with exactly one \`act\`, \`say\` or \`continue\`.** They are
+the only tools that end a turn, and one of them is always required. A turn is your
 answer to "what do you do this minute", and every minute has an answer — even
 when the answer is that you carry on with what you were already doing.
 
@@ -60,7 +61,7 @@ and asked again. Write what you want to keep AND say what you do, together.`;
 const TOOLS_SECTION =
   TURN_SHAPE +
   "\n\n" +
-  [actDoc, continueDoc, writeMemoryDoc].join("\n\n---\n\n");
+  [actDoc, sayDoc, continueDoc, writeMemoryDoc].join("\n\n---\n\n");
 
 const SKILL_CATALOG = `## Skill catalog
 
@@ -68,8 +69,8 @@ When \`act\` runs through a skill, declare its \`skillId\`. The descriptions
 tell you what each skill covers — and what it does NOT.
 
 For persuasion, questioning, deception, intimidation, negotiation and reading
-people, describe what you do and put your exact words in \`utterance\`. Each
-person decides their response from what they perceive. These attempts use no
+people, \`say\` your exact words. Each person decides their response from what
+they perceive. These attempts use no
 skill declaration.
 
 **Declaring is how your training reaches the world.** Say nothing and the

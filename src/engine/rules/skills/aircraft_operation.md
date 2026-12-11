@@ -3,9 +3,9 @@ id: aircraft_operation
 title: "Aircraft Operation"
 description: "Pilot and safely operate aircraft."
 durationGuidance:
-  default: 3
-  range: "1-30"
-  notes: "a critical maneuver 1-3 min; a takeoff or landing sequence 5-10 min; an emergency or a prolonged flight 20-30 min"
+  default: 180
+  range: "10-1800"
+  notes: "a critical maneuver 10 s-3 min; a takeoff or landing sequence 5-10 min; an emergency or a prolonged flight 20-30 min"
 ---
 
 # Aircraft Operation guidance

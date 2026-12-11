@@ -109,6 +109,28 @@ describe("decide", () => {
     expect(result).toEqual({ ok: false, reason: "incomplete" });
   });
 
+  it("allowPartial: a refused question leaves the answered ones usable", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "k");
+    setDecisionsTransport(
+      stub(200, {
+        answers: [
+          { type: "predicate", name: "acts", probability: 0.91 },
+          { type: "refusal", name: "level" },
+        ],
+      })
+    );
+    const result = await decide({
+      operation: "t",
+      input: {},
+      questions: QUESTIONS,
+      allowPartial: true,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.answers.get("acts")?.probability).toBe(0.91);
+    expect(result.answers.has("level")).toBe(false);
+  });
+
   it("a 429 is rate_limited", async () => {
     vi.stubEnv("OPENAI_API_KEY", "k");
     setDecisionsTransport(stub(429, {}));

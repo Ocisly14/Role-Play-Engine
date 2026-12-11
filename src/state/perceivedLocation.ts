@@ -301,7 +301,6 @@ export function charactersAtSameLocation(
 ): string[] {
   const actorPos = dgsm.getCharacterPosition(actorId);
   if (!actorPos) return [];
-  const topology = dgsm.getTopology();
   const out: string[] = [];
 
   for (const npc of dgsm.getState().npcCharacters) {
@@ -315,7 +314,7 @@ export function charactersAtSameLocation(
     } else if (actorPos.type === "road" && pos.type === "road") {
       if (pos.roadId !== actorPos.roadId) continue;
       const travel =
-        topology.roads.get(actorPos.roadId)?.travelTimeMinutes ?? 1;
+        dgsm.getTopology().roads.get(actorPos.roadId)?.travelTimeMinutes ?? 1;
       const apartMinutes = Math.abs(pos.position - actorPos.position) * travel;
       if (apartMinutes <= ROAD_PROXIMITY_MINUTES) out.push(npc.id);
     }

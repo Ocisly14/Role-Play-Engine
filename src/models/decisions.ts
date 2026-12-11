@@ -47,11 +47,21 @@ export interface DecisionAnswer {
 export interface DecisionRequest {
   /** Usage / trace label, e.g. `decisions:wake-gate`. */
   operation: string;
-  /** Stable content first (cacheable), then this minute's. */
+  /** The state the questions are asked about. The provider caches the whole
+   *  input (every part together) and reads it back only for a byte-identical
+   *  input — a shared leading run or an unchanged first part is never read
+   *  (measured 2026-12-05). */
   input: { text?: string[]; json?: unknown };
   questions: DecisionQuestion[];
-  /** Groups requests that share a prefix, for the provider's cache. */
+  /** Routes requests to the same cache; only an identical input hits. */
   cacheKey?: string;
+  /** Accept a response in which some questions went unanswered (refused or
+   *  missing): the answered ones are returned and the caller treats each
+   *  missing one as unsure. Without it a single gap fails the request —
+   *  right for questions that only mean something together, wrong for a
+   *  batch of independent ones (Decisions refuses "how long until it is
+   *  worth noticing" for a thing it judges not changing at all). */
+  allowPartial?: boolean;
 }
 
 export type DecisionResult =
@@ -237,7 +247,7 @@ export async function decide(req: DecisionRequest): Promise<DecisionResult> {
       });
     }
     const answers = fromWire(body);
-    if (req.questions.some((q) => !answers.has(q.name))) {
+    if (!req.allowPartial && req.questions.some((q) => !answers.has(q.name))) {
       return { ok: false, reason: "incomplete" };
     }
     return { ok: true, answers };

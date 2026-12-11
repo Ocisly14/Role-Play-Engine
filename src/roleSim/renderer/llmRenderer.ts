@@ -8,6 +8,7 @@
 // retries are `generateText`'s `maxRetries` (2 = initial + 1, per G11). On
 // failure the wrapper in index.ts returns null (D6 — no god-eye fallback).
 
+import { ONSET_FACT } from "../../engine/actions/onsetOccurrences.js";
 import {
   HEARING_GRADE_MEANING,
   type HearingGrade,
@@ -20,7 +21,7 @@ import {
 import { ModelClass, generateText } from "../../models/index.js";
 import type { PromptSegment } from "../../models/types.js";
 import type { DynamicGameStateManager } from "../../state/DynamicGameState.js";
-import { formatForPrompt } from "../../state/gameClock.js";
+import { formatForPrompt, formatSpanSeconds } from "../../state/gameClock.js";
 import {
   type CitationScope,
   buildPerceivableDirectory,
@@ -140,6 +141,16 @@ Right: The lean, taller man [stranger_abc123] stands by the door.
   any other fact. Below \`clear\` hearing the utterance is NOT quoted, and
   neither its gist nor its topic is given; the grade rule below says what
   becomes of it.
+- **Words the viewpoint has said were said.** An utterance fact with the
+  viewpoint as its actor — this tick, or already rendered in what you have
+  described — is a line they spoke and that was heard. Never write that it
+  did not come out, was not said, or is still to be said, whatever else the
+  input says about where they stand or what they have not yet finished.
+- **A \`fact (onset)\` is someone STARTING something: what they set out to
+  do, as they begin.** Render the beginning — the turn, the step, the hand
+  going out, the breath before speaking — at the grades given. Nothing has
+  come of it yet: never its result, never that it worked or failed, and no
+  words of it (spoken words arrive later as their own utterance fact).
 - **Two grades decide how much of an occurrence this viewpoint gets: what
   they SEE and what they HEAR.** Every occurrence line carries
   \`you see: …; you hear: …\` — the Engine's judgement of what crossed the
@@ -189,17 +200,31 @@ ${renderGradeScale("    ")}
   of observation or waiting is not an invitation to summarize prior perceptions,
   turn the command's verbs into completed events, or claim that nothing happened.
   Use this tick's routed occurrences and current state; do not replay the interval.
-- **EVERY person listed under "People present in your scene" MUST be
-  acknowledged in the narrative** — describe their visible presence, posture,
-  or activity even if they are silent or did nothing this tick. Use the sensory access supplied for those people; sharing a scene
+- **Render every person listed under "People present in your scene" as
+  perceived from where the viewpoint is.** Each of them is in the room; whether
+  and how the viewpoint perceives them is decided by both positions — the
+  viewpoint's own \`Where you are\` (where, which way they face, their posture),
+  the other's \`Where they are\`, the place's Setting between them, and the
+  light. Someone out in the open within the viewpoint's sight MUST be
+  acknowledged — their presence, posture or activity — even if they are silent
+  or did nothing this tick. Someone whose position puts something between them
+  and the viewpoint (under a table, crouched behind the counter, behind a door,
+  in the dark) is perceived only by what actually reaches the viewpoint from
+  where they are: a shoe showing past the end of a booth, a breath, a scrape on
+  the floor — and often nothing at all. Coming closer, looking down, or going
+  round the counter is what finds them; a glance across the room usually does
+  not. A person the viewpoint does not perceive is left out entirely — no tag,
+  no hint, no "someone might be here". Writing a person's tag is what makes
+  them perceived. Use the sensory access supplied for those people; sharing a scene
   alone does not establish a clear view, awareness or audible words. Their ongoing action is INTENT, not an observed result: use its
   elapsed/expected time only to describe a plausible visible attempt now.
   Do not convert a whole command or its later steps into completed facts.
   Progress does not prove success, completion, a changed position or a transfer;
   use supplied current state and occurrence facts for those claims.
   Never reveal private motives, targets of a covert probe, or future plans
-  merely because the intent includes them. If nothing visible is supported,
-  acknowledge the person's supplied appearance and position instead.
+  merely because the intent includes them. If nothing of a perceived person's
+  activity is supported, render their appearance and position as the viewpoint
+  sees them instead.
 - **Pending speech applies to EVERY character, including other people.**
   An ongoing command saying "I tell them I will take first watch" does NOT
   mean anyone heard that offer. Until a supplied occurrence establishes speech,
@@ -872,7 +897,7 @@ re-lists the furniture is a paragraph that says nothing happened.`
 
   if (bundle.charactersInScene.length > 0) {
     volatileParts.push(
-      "# People present in your scene (must be acknowledged in narrative — silent or not)"
+      "# People present in your scene (in the room with you — render each as perceived from where you are)"
     );
     volatileParts.push(formatScenePresentCharacters(bundle, npcId, dgsm, tags));
   }
@@ -1130,9 +1155,9 @@ function formatOwnAction(bundle: PerceivedBundle): string {
     case "ongoing": {
       const bits = [`Ongoing: "${own.description}"`];
       if (own.startedAt) bits.push(`started at ${own.startedAt}`);
-      bits.push(`~${own.progressMinutes} min in`);
-      if (own.resolvedDurationTicks !== undefined) {
-        bits.push(`expected ~${own.resolvedDurationTicks} min total`);
+      bits.push(`~${formatSpanSeconds(own.progressSeconds)} in`);
+      if (own.durationSeconds !== undefined) {
+        bits.push(`expected ~${formatSpanSeconds(own.durationSeconds)} total`);
       }
       if (own.utterancePending) {
         bits.push(
@@ -1256,7 +1281,11 @@ function formatOccurrence(
     lines.push("  (the viewpoint is directly involved)");
   }
   for (const fact of occ.facts) {
-    lines.push(`  fact (${fact.type}): ${fact.content}`);
+    lines.push(
+      fact.type === ONSET_FACT
+        ? `  fact (onset — intent, NOT a result; just begun, nothing has come of it yet): ${fact.content}`
+        : `  fact (${fact.type}): ${fact.content}`
+    );
   }
   // The facts print unchanged for every grade: the row is one objective
   // record shared by everyone who perceived it, and the per-perceiver sight
@@ -1274,9 +1303,9 @@ export function formatObservedAction(
   if (!action) return "Currently: idle (between actions).";
   const bits = ["Ongoing action (intent, NOT an observed result)"];
   if (action.startedAt) bits.push(`started at ${action.startedAt}`);
-  bits.push(`~${action.progressMinutes} min in`);
-  if (action.resolvedDurationTicks !== undefined) {
-    bits.push(`expected ~${action.resolvedDurationTicks} min total`);
+  bits.push(`~${formatSpanSeconds(action.progressSeconds)} in`);
+  if (action.durationSeconds !== undefined) {
+    bits.push(`expected ~${formatSpanSeconds(action.durationSeconds)} total`);
   }
   if (action.utterancePending) {
     bits.push(

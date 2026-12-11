@@ -5,7 +5,9 @@ non-player character is an LLM agent with its own memory, perception and
 goals; the world itself is advanced by a deterministic code engine and an
 LLM engine that resolves open-ended actions into typed state changes.
 
-One tick is one in-world minute. There is no turn-based chat loop, no
+Time is event-driven: each step advances the clock to the next thing that
+happens (an action ending, words landing, a character's wake), from one
+second to an hour. There is no turn-based chat loop, no
 central scheduler and no planning agent: each character perceives a
 rendered narrative, decides for itself, and its decision is validated and
 queued for the next tick.
@@ -85,25 +87,34 @@ happened; what a character makes of it is theirs to record.
 
 ```
 SimulationRunner
-   └─▶ TickEngine / tickOrchestrator (advances 1 in-world minute per tick)
+   └─▶ TickEngine / tickOrchestrator (one step = to the next event)
           1. drain the inbox at the clock the actors decided on
-          2. START JUDGEMENT session (starts only) on that minute → commit
-             starts, startedAt = that minute; no commands → 0 model calls
-          3. clock  4. movement runtimes (first step of a new walk) + progress
+          2. START JUDGEMENT session (starts only) at that instant → commit
+             starts, startedAt = that instant; no commands → 0 model calls
+          2b. ONSETS: every action that began is an occurrence (fact
+             `onset`) to those at its place; perceived → the step ends a
+             second later, so they can react to it beginning
+          3. clock (to the next event)  4. movement runtimes + progress
+          4c. WORDS: every line whose speechDueAt has come is delivered by
+             code as its own row (never by the settlement)
           5. collect settlement triggers (due / replacement / interrupted)
           6. SETTLEMENT session (endings → changes → occurrences); skipped
              when no triggers → 0 model calls
           8. anchor subsystems + scripted events
+          8c. SPOT JUDGEMENT: where inside their place everyone whose
+             action ended now is (Decisions gate → one call); none → 0 calls
           11. single Applier flush (StateChanges + settlement WorldDeltas)
-          12. commit the settlement's lifecycle, emit TickReport
+          12. commit the settlement's lifecycle; 12b unattended processes;
+              12c PREMISES (live actions this step touched → Decisions →
+              interrupt); record history; emit TickReport
                  │
                  ├─▶ SimulationEventEmitter ──▶ WebSocket broadcast
-                 └─▶ NpcActionController
+                 └─▶ NpcActionController (+ WakeSchedule, an event source)
                         ├─ buildPerceivedBundle → renderer (MEDIUM model)
                         │     → first-person, citation-tagged narrative
                         ├─ RoleSimAgent.decide()  → act | continue | writeMemory
                         └─ trust boundary (commandValidator + commandBuilder)
-                              → CommandInbox → next tick
+                              → CommandInbox → next step
 ```
 
 `SimulationRunner` (`src/simulation/`) drives the tick engine, persists
@@ -191,7 +202,8 @@ three tools:
 
 `act` carries intent only, never outcome: a one- or two-sentence
 `description`, `objectRefs` (`{id, role}` with `role` in
-`target | tool | destination | recipient`), `proposedDurationTicks`, an
+`target | tool | destination | recipient`), `proposedDurationSeconds`
+(the actor's own estimate in seconds), an
 optional `skillId` from the catalog, `language` (for the Languages skill)
 and an optional verbatim `utterance`. The engine decides what happens and
 how long it takes. There is no recall tool; see [Memory](#memory).

@@ -21,7 +21,9 @@ export type FastPathName =
   | "DECISIONS_PHASE_SKIP"
   | "DECISIONS_WAKE_GATE"
   | "DECISIONS_STARTS"
-  | "DECISIONS_PERCEIVERS";
+  | "DECISIONS_PERCEIVERS"
+  | "DECISIONS_PROCESSES"
+  | "DECISIONS_PREMISE";
 
 const MODES: ReadonlySet<string> = new Set(["off", "shadow", "on"]);
 

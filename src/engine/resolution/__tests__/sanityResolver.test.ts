@@ -16,7 +16,7 @@ import type { RawOccurrence } from "../worldDeltaSchema.js";
 const TICK = {
   tickId: "tick_7",
   tickStartTime: "1985-07-08T09:15:00",
-  durationMinutes: 1,
+  durationSeconds: 60,
 };
 
 const lookup = (san = 60, maxSan = 80) => ({

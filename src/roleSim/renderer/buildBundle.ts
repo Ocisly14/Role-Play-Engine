@@ -244,11 +244,13 @@ export function resolveOwnAction(
       ...(active.startedAt !== undefined
         ? { startedAt: active.startedAt }
         : {}),
-      progressMinutes: active.progressMinutes,
-      ...(active.resolvedDurationTicks !== undefined
-        ? { resolvedDurationTicks: active.resolvedDurationTicks }
+      progressSeconds: active.progressSeconds,
+      ...(active.durationSeconds !== undefined
+        ? { durationSeconds: active.durationSeconds }
         : {}),
-      ...(active.command.utterance?.trim() ? { utterancePending: true } : {}),
+      ...(active.command.utterance?.trim() && !active.speechDelivered
+        ? { utterancePending: true }
+        : {}),
     };
   }
 

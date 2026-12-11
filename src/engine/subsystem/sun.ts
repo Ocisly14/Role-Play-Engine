@@ -1,3 +1,4 @@
+import { addSeconds, timePart } from "../../state/gameClock.js";
 import type { FeatureReadContext } from "../core/featureReadContext.js";
 import type { SceneCondition, StateChange } from "../core/types.js";
 import type { AnchorSubsystem } from "./types.js";
@@ -88,6 +89,26 @@ export function computeSunLevel(timeStr: string): number {
   return 1;
 }
 
+/** The next instant the sun's level changes, scanned a minute at a time up
+ *  to a day ahead — and, at the very instant of a change, one second later:
+ *  the lighting conditions read the previous step's aggregated light, so the
+ *  step after a change is the one that writes them. */
+export function nextSunChangeAt(now: string): string | null {
+  const minuteStart = addSeconds(now, -Number(now.slice(17, 19)));
+  const level = computeSunLevel(timePart(now));
+  if (
+    now === minuteStart &&
+    computeSunLevel(timePart(addSeconds(now, -60))) !== level
+  ) {
+    return addSeconds(now, 1);
+  }
+  for (let m = 1; m <= 1440; m++) {
+    const at = addSeconds(minuteStart, m * 60);
+    if (computeSunLevel(timePart(at)) !== level) return at;
+  }
+  return null;
+}
+
 // ===== Emit helpers =====
 
 function buildLightingCondition(illumination: number): SceneCondition {
@@ -140,6 +161,10 @@ Dark environments impose skill penalties; blinding light also impairs vision.`,
 
   initialState(_anchorId: string, _ctx: FeatureReadContext): StateChange[] {
     return [];
+  },
+
+  nextChangeAt(_anchorId: string, ctx: FeatureReadContext): string | null {
+    return nextSunChangeAt(ctx.gameDateTime);
   },
 
   onTick(_anchorId: string, ctx: FeatureReadContext): StateChange[] {

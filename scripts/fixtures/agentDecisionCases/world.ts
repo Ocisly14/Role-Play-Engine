@@ -16,7 +16,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "打手砸开钉死的门",
-        ticks: 6,
+        minutes: 6,
         // 原来没写 scene，舞台落在 Kovind 自己的地下赌场——那是无窗砖石地窖，
         // 唯一的连接是往上通教堂主殿，没有"里屋"可砸开。教堂主殿旁边真有一扇
         // 通往 SCN_17_SUB_3 暗门·蛛网 的隐藏门，门砸开之后角色真能进去。
@@ -33,7 +33,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "腐败警察烧记录",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Lux Lynch",
@@ -46,7 +46,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "混混砸玻璃柜",
-        ticks: 6,
+        minutes: 6,
         // 原来没写 scene，舞台落在 Philip 自己的廉租房——沙发、电视、小冰箱，
         // 没有上锁的玻璃展柜，"趁屋里没人"在自家客厅也讲不通。这段文字本来
         // 就是给钟表店写的：那里真有 ITEM_SCN12_1 精致怀表展柜。
@@ -66,7 +66,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女推货架堵门",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -82,7 +82,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       {
         label: "猎人劈开倒木",
         scene: "森林深处",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Johnny",
@@ -103,7 +103,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "花店少女被花盆砸中",
-        ticks: 8,
+        minutes: 8,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -125,7 +125,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务被行李车撞倒",
-        ticks: 8,
+        minutes: 8,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -148,7 +148,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "钟表匠被主发条崩伤",
-        ticks: 8,
+        minutes: 8,
         actors: [
           {
             npc: "Marks White",
@@ -172,7 +172,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "院长被氧气瓶砸中",
-        ticks: 8,
+        minutes: 8,
         actors: [
           {
             npc: "Vincent Galenus",
@@ -194,7 +194,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "打手踩穿朽地板",
-        ticks: 8,
+        minutes: 8,
         // 原来没写 scene，舞台落在地下赌场——砖石砌的无窗地窖，既没有木地板
         // 也没有可以踩塌下去的下层。坍塌小楼(SCN_2_SUB_2)是真的半塌两层楼，
         // 有断裂木梁，头顶还会不时传来木料的响声。
@@ -229,7 +229,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "书商看见插图转头",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Solomon",
@@ -248,7 +248,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女看见墙上爬的东西",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -266,7 +266,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "腐败警察看见断手蜷指",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Lux Lynch",
@@ -282,7 +282,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "院长看见死者睁眼",
-        ticks: 5,
+        minutes: 5,
         // 原来没写 scene，舞台落在 Vincent 的药品管理室——刷卡进出的药房，
         // 没有尸体、没有停尸台，家属也不可能被领进去。停尸间(SCN_1_SUB_2)
         // 才是这一幕的地方，那里有不锈钢解剖台与冷藏柜。
@@ -303,7 +303,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       {
         label: "猎人看见反关节的鹿",
         scene: "森林深处",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Johnny",
@@ -348,7 +348,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
         // part, then FIT it — and only the third one answers the question the
         // case exists for. Repair & Engineering's default is 15 minutes, so
         // anything under ~40 ends mid-chain with nothing observed.
-        ticks: 40,
+        minutes: 40,
         scene: "怀特的钟表店",
         actors: [
           {
@@ -368,7 +368,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务：拆长椅，做一块警示牌",
-        ticks: 40,
+        minutes: 40,
         scene: "月台",
         actors: [
           {
@@ -386,7 +386,7 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
       {
         label: "猎人：拆祭台的铁环，做一个绊索",
-        ticks: 40,
+        minutes: 40,
         scene: "森林深处",
         actors: [
           {
@@ -403,5 +403,4 @@ export const WORLD_SCENARIOS: SimScenario[] = [
       },
     ],
   },
-
 ];

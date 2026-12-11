@@ -21,11 +21,30 @@ export class CommandInbox {
     this.pending.set(command.commandId, command);
   }
 
-  /** Remove and return all pending commands in submit order. */
-  drain(): ActionCommand[] {
-    const drained = [...this.pending.values()];
-    this.pending.clear();
+  /** Remove and return, in submit order, every pending command that may
+   *  start at `now` (no `notBefore`, or one not after `now`). */
+  drain(now: string): ActionCommand[] {
+    const drained: ActionCommand[] = [];
+    for (const [id, command] of this.pending) {
+      if (command.notBefore !== undefined && command.notBefore > now) continue;
+      drained.push(command);
+      this.pending.delete(id);
+    }
     return drained;
+  }
+
+  /** When the next pending command may start: `now` when one may already,
+   *  null when the inbox is empty. */
+  earliestReady(now: string): string | null {
+    let best: string | null = null;
+    for (const command of this.pending.values()) {
+      const at =
+        command.notBefore !== undefined && command.notBefore > now
+          ? command.notBefore
+          : now;
+      if (best === null || at < best) best = at;
+    }
+    return best;
   }
 
   peek(): ReadonlyArray<ActionCommand> {

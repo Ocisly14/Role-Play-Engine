@@ -1,10 +1,14 @@
 // src/roleSim/npcActionController.ts
 //
-// Phase F + G TickReport-driven controller. Subscribes to a single
-// `tickCompleted` channel; per tick the controller computes (a) NPCs whose
-// action ended this tick, (b) NPCs whose currently-running action received a
-// revise-relevant FeatureEvent (per impactPropagation), (c) alive idle NPCs
-// candidate for first decide(). Each affected NPC gets ONE decide() call;
+// TickReport-driven controller. Subscribes to a single `tickCompleted`
+// channel; per step the controller computes (a) characters whose action
+// ended this step, (b) characters something reached (the occurrences'
+// perceivers), (c) characters whose wake in the WakeSchedule has come — the
+// idle recheck, or a wait for an answer that ran out. The schedule is an
+// event source: the engine steps to the earliest wake. Someone being spoken
+// to listens: from the step the speaker starts until the words land they are
+// not woken (what reaches them is held), unless something is done to them.
+// Each affected character gets ONE decide() call;
 // inside decide() the renderer (G6) turns the per-NPC PerceivedBundle into
 // a first-person narrative that lands in ctx.perception.narrative.
 //
@@ -20,6 +24,8 @@
 // suspended promise — and answered later through `resolvePlayer`.
 
 import { buildActionCommand } from "../engine/actions/commandBuilder.js";
+import { isOnset } from "../engine/actions/onsetOccurrences.js";
+import { isSpeechOccurrence } from "../engine/actions/speechOccurrences.js";
 import type {
   ActionTransition,
   EngineAction,
@@ -37,10 +43,11 @@ import {
   immediateListeners,
   withoutPlayerSpeech,
 } from "../player/dialogue.js";
-import { strangerLabel } from "../player/playerCommands.js";
+import { sayDescription, strangerLabel } from "../player/playerCommands.js";
 import type { PlayerPort } from "../player/playerPort.js";
 import {
   beginPlayerReactionWait,
+  interactionWitnesses,
   perceivedPlayerReaction,
 } from "../player/playerReactions.js";
 import type {
@@ -50,6 +57,7 @@ import type {
 } from "../player/playerState.js";
 import { classifyManualWake } from "../player/wakeClassifier.js";
 import type { DynamicGameStateManager } from "../state/DynamicGameState.js";
+import { addSeconds } from "../state/gameClock.js";
 import {
   type CitationScope,
   aliasFor,
@@ -64,8 +72,8 @@ import {
 } from "./memoryConsolidator.js";
 import { compactPerceptions, needsCompaction } from "./perceptionCompactor.js";
 import { buildPerceivedBundle, render } from "./renderer/index.js";
-import type { PerceivedBundle } from "./renderer/types.js";
 import { idsCarriedBy } from "./renderer/llmRenderer.js";
+import type { PerceivedBundle } from "./renderer/types.js";
 import { buildUserPromptSegments } from "./userPromptBuilder.js";
 import {
   ACT_QUESTION,
@@ -74,6 +82,11 @@ import {
   gateSaysSkip,
   hardWakeReason,
 } from "./wakeGate.js";
+import {
+  IDLE_RECHECK_SECONDS,
+  RESPONSE_GRACE_SECONDS,
+  WakeSchedule,
+} from "./wakeSchedule.js";
 
 export interface NpcActionControllerDeps {
   engine: TickEngine;
@@ -128,6 +141,9 @@ interface DecideOpts {
   /** During the reaction window, defer the player's pause until NPC
    *  decisions and the dialogue card are ready. */
   onReactionPerception?: () => void;
+  /** The minute after their interaction ended: woken whatever happens —
+   *  no busy skip, no wake gate. */
+  forced?: boolean;
 }
 
 const TERMINAL = new Set(["completed", "failed", "interrupted", "cancelled"]);
@@ -135,8 +151,11 @@ const TERMINAL = new Set(["completed", "failed", "interrupted", "cancelled"]);
 /** What became of one decision at the trust boundary. */
 type SubmitOutcome =
   | { kind: "submitted"; actionId: string }
-  /** The (re)decision was not an `act` — continue, askFriend, … */
-  | { kind: "declined"; decision: Exclude<RoleSimDecision, { tool: "act" }> }
+  /** The (re)decision was not an `act` or a `say` — continue, askFriend, … */
+  | {
+      kind: "declined";
+      decision: Exclude<RoleSimDecision, { tool: "act" | "say" }>;
+    }
   /** Refused by the boundary or the intake, after the one retry. */
   | { kind: "rejected"; reason: string }
   /** `submitCommand` threw. */
@@ -204,6 +223,10 @@ export class NpcActionController {
   /** Occurrences held for characters the wake gate let sleep; delivered
    *  whole on their next wake (design §6.1). Saved with the runtime. */
   private readonly pending = new PendingDelivery();
+  /** When each character next looks at the world of their own accord: the
+   *  idle recheck, the wait for an answer, the rate limit. Registered with
+   *  the engine as an event source; saved with the runtime. */
+  private schedule = new WakeSchedule();
   /** What each character may point at in the decision being made now: the
    *  same scope the renderer was given, plus this minute's paragraph. Read
    *  by the trust boundary in `submitDecision`. */
@@ -211,6 +234,9 @@ export class NpcActionController {
   /** DECISIONS_WAKE_GATE=shadow: what the gate would have done, kept until
    *  the character's real decision is known. */
   private readonly gateShadow = new Map<string, boolean>();
+  /** Characters held last step because their action was about to be
+   *  stopped: they decide on its ending, or at once if it was not settled. */
+  private awaitingStop = new Set<string>();
 
   constructor(deps: NpcActionControllerDeps) {
     this.engine = deps.engine;
@@ -233,6 +259,11 @@ export class NpcActionController {
     this.engine.on("tickCompleted", (report: TickReport) =>
       this.processTickReport(report)
     );
+    // Through a wrapper: a restored snapshot replaces the schedule object.
+    this.engine.addEventSource({
+      name: "character-wakes",
+      nextAt: (now) => this.schedule.nextAt(now),
+    });
   }
 
   /** Seed first decide() pass for every alive NPC. Called once at session
@@ -244,6 +275,36 @@ export class NpcActionController {
     await runWithConcurrency(alive, this.decideConcurrency, (npc) =>
       this.decide(npc.id)
     );
+    this.scheduleIdleRechecks(this.dgsm.getGameDateTime());
+  }
+
+  /** Every living character with no action of their own and no wake set
+   *  looks again IDLE_RECHECK_SECONDS after they last decided; a busy one
+   *  needs no recheck (their action's end wakes them). A deferral stands. */
+  private scheduleIdleRechecks(now: string): void {
+    for (const npc of this.dgsm.getState().npcCharacters) {
+      if (!this.dgsm.isNpcAlive(npc.id)) {
+        this.schedule.clear(npc.id);
+        continue;
+      }
+      // Someone listening is woken by the words landing (or by their speaker
+      // being cut off), not by a recheck; a wait for an answer they were in
+      // gives way to the answer being said.
+      if (this.schedule.isListening(npc.id, now)) {
+        this.schedule.clear(npc.id);
+        continue;
+      }
+      if (this.schedule.deferredUntil(npc.id) !== undefined) continue;
+      if (this.npcHasActiveStep(npc.id)) {
+        this.schedule.clear(npc.id);
+        continue;
+      }
+      const last = this.schedule.lastDecidedAt(npc.id);
+      this.schedule.wakeAt(
+        npc.id,
+        last === undefined ? now : addSeconds(last, IDLE_RECHECK_SECONDS)
+      );
+    }
   }
 
   private async processTickReport(report: TickReport): Promise<void> {
@@ -283,8 +344,24 @@ export class NpcActionController {
       list.push(occ);
       occByNpc.set(npcId, list);
     };
+    // What came of an action its own actor turned away from is not news to
+    // them: they already chose something else, and being woken by it a
+    // second into the new thing replaced the new thing. It is held for their
+    // next decision; everyone else perceives it as usual.
+    const abandoned = (characterId: string, occ: Occurrence): boolean =>
+      characterId !== playerId &&
+      occ.sourceActionIds.length > 0 &&
+      occ.sourceActionIds.every((id) =>
+        this.replacedByOwnSuccessor(characterId, id)
+      );
     for (const occ of report.occurrences) {
-      for (const { characterId } of occ.perceivers) route(characterId, occ);
+      for (const { characterId } of occ.perceivers) {
+        if (abandoned(characterId, occ)) {
+          this.pending.hold(characterId, [occ]);
+          continue;
+        }
+        route(characterId, occ);
+      }
     }
 
     // 1b. Migration shim: subsystem/scripted FeatureEvents are adapted into
@@ -333,14 +410,18 @@ export class NpcActionController {
     }
 
     // 2. NPCs whose action reached a terminal status this tick.
+    //    An action its actor replaced with their own next one does not
+    //    wake them: that next one is what they are doing now.
     const endedActors = new Set(
       report.transitions
         .filter(
           (t) =>
-            t.to === "completed" ||
-            t.to === "failed" ||
-            t.to === "interrupted" ||
-            t.to === "cancelled"
+            (t.to === "completed" ||
+              t.to === "failed" ||
+              t.to === "interrupted" ||
+              t.to === "cancelled") &&
+            (t.actorId === playerId ||
+              !this.replacedByOwnSuccessor(t.actorId, t.actionId))
         )
         .map((t) => t.actorId)
     );
@@ -354,29 +435,175 @@ export class NpcActionController {
       transitionsByActor.set(t.actorId, list);
     }
 
-    // 3. Alive idle NPCs (no in-flight action).
-    const idleAlive = this.dgsm
-      .getState()
-      .npcCharacters.filter((n) => this.dgsm.isNpcAlive(n.id))
-      .filter((n) => !this.npcHasActiveStep(n.id))
-      .map((n) => n.id);
+    const now = report.gameDateTime;
 
-    // 4. Union of all NPCs that need decide() this tick. Perceivers, ended
-    //    actors and idle characters, deduplicated — plus
-    //    a delegated player whose friend has spoken unprompted.
+    // 2c. Listening. Whoever someone starts speaking to this step (words
+    //     alone; the words of an action that does something come at its
+    //     end and hold nobody back) — the
+    //     people the speaker named, or, naming no one, everyone who hears
+    //     them clearly — waits for the words to land before deciding: an
+    //     answer decided at the first syllable talks over the rest. A line
+    //     that will not land now (its speaker was interrupted, cancelled or
+    //     failed before saying it) is waited for no longer, and whoever was
+    //     waiting only for it decides this step.
+    for (const occ of report.occurrences) {
+      if (!isOnset(occ)) continue;
+      for (const actionId of occ.sourceActionIds) {
+        const action = getAction(actionId);
+        const until = action?.speechDueAt;
+        if (!action || !until || until <= now || action.speechDelivered) {
+          continue;
+        }
+        // Only words alone are waited for: words said at the end of an
+        // action that does something (walk over, then speak) would hold the
+        // other person back for the whole of it.
+        if (!action.wordsOnly || !action.command.utterance?.trim()) continue;
+        const speaker = action.command.actorId;
+        const hears = (id: string) =>
+          occ.perceivers.some(
+            (p) => p.characterId === id && p.hearing !== "none"
+          );
+        const named = occ.participants
+          .filter((p) => p.role === "target")
+          .map((p) => p.characterId);
+        const addressed =
+          named.length > 0
+            ? named.filter(hears)
+            : occ.perceivers
+                .filter((p) => p.hearing === "clear")
+                .map((p) => p.characterId);
+        for (const id of addressed) {
+          if (id === speaker || id === playerId) continue;
+          if (!this.dgsm.isNpcAlive(id)) continue;
+          this.schedule.listen(id, action.id, until);
+        }
+      }
+    }
+    const released = new Set<string>();
+    for (const t of report.transitions) {
+      if (!TERMINAL.has(t.to)) continue;
+      if (getAction(t.actionId)?.speechDelivered) continue;
+      for (const id of this.schedule.release(t.actionId)) released.add(id);
+    }
+    //     Someone listening decides only if this step's result does
+    //     something to them — names them as its target or directly affected,
+    //     outside an onset or anyone's words. Everyone else listening keeps
+    //     what reached them for when the words land.
+    const struck = new Set<string>();
+    for (const occ of report.occurrences) {
+      if (isOnset(occ) || isSpeechOccurrence(occ)) continue;
+      for (const p of occ.participants) {
+        if (p.role === "target" || p.role === "directly_affected") {
+          struck.add(p.characterId);
+        }
+      }
+    }
+    const listening = new Set<string>();
+    for (const npc of this.dgsm.getState().npcCharacters) {
+      if (npc.id === playerId || struck.has(npc.id)) continue;
+      if (!this.schedule.isListening(npc.id, now)) continue;
+      listening.add(npc.id);
+      this.pending.hold(npc.id, occByNpc.get(npc.id) ?? []);
+      occByNpc.delete(npc.id);
+      endedActors.delete(npc.id);
+    }
+
+    // 2d. Being stopped. Someone whose action the engine will stop at the
+    //     next step's closing (the premise check found it no longer holds)
+    //     decides once its ending is told, not now: deciding now, then again
+    //     when the ending landed a second later, replaced the first answer.
+    //     What reaches them is held and handed over with the ending. A stop
+    //     the engine could not settle releases them at once.
+    const stopping = new Set<string>();
+    for (const npc of this.dgsm.getState().npcCharacters) {
+      if (npc.id === playerId || listening.has(npc.id)) continue;
+      if (!this.dgsm.isNpcAlive(npc.id)) continue;
+      const stopped = this.engine
+        .getActorActions(npc.id)
+        .some(
+          (a) =>
+            a.status === "active" &&
+            this.engine.isInterruptionPending?.(a.id) === true
+        );
+      if (!stopped) continue;
+      stopping.add(npc.id);
+      this.pending.hold(npc.id, occByNpc.get(npc.id) ?? []);
+      occByNpc.delete(npc.id);
+      endedActors.delete(npc.id);
+    }
+    const unheld = [...this.awaitingStop].filter(
+      (id) =>
+        !stopping.has(id) &&
+        !endedActors.has(id) &&
+        !listening.has(id) &&
+        this.dgsm.isNpcAlive(id)
+    );
+    this.awaitingStop = stopping;
+
+    // 3. The wakes that have come: idle rechecks, and waits for an answer
+    //    that ran out (those decide with what was held, never skipped).
+    // Someone idle who has never decided (a fresh controller, or a restart
+    // without a saved schedule) is due now.
+    this.scheduleIdleRechecks(now);
+    const due = this.schedule
+      .dueAt(now)
+      .filter((d) => this.dgsm.isNpcAlive(d.characterId));
+    const wakeNow = new Set(
+      due.filter((d) => d.deferred).map((d) => d.characterId)
+    );
+    const idleDue = due.filter((d) => !d.deferred).map((d) => d.characterId);
+    for (const id of released) {
+      if (!listening.has(id) && this.dgsm.isNpcAlive(id)) wakeNow.add(id);
+    }
+    for (const id of unheld) wakeNow.add(id);
+    //    Someone still waiting for an answer to whom something new reached
+    //    this step — the answer, or anything else — decides now with it.
+    for (const npcId of occByNpc.keys()) {
+      if (endedActors.has(npcId)) continue;
+      if (this.schedule.deferredUntil(npcId) === undefined) continue;
+      this.schedule.clear(npcId);
+      wakeNow.add(npcId);
+    }
+
+    // 3b. The actor of an interaction that ended this step waits for the
+    //     answer: whoever perceived it decides now, and their answer starts
+    //     at once, so deciding now would be deciding before it — talking
+    //     over it. They decide when something reaches them, or after
+    //     RESPONSE_GRACE_SECONDS; what reaches them meanwhile is held and
+    //     handed over then, whole. Anyone the player is speaking to this step
+    //     answers now instead. (The player's own wait is the reaction window,
+    //     below.)
+    for (const actorId of endedActors) {
+      if (actorId === playerId || wakeNow.has(actorId)) continue;
+      if (listeners.has(actorId)) continue;
+      if (interactionWitnesses(actorId, report, getAction).length > 0) {
+        this.schedule.defer(actorId, addSeconds(now, RESPONSE_GRACE_SECONDS));
+        this.pending.hold(actorId, occByNpc.get(actorId) ?? []);
+      }
+    }
+
+    // 4. Union of all characters that decide this step: perceivers, ended
+    //    actors, idle rechecks that came due, waits that ended — and a
+    //    delegated player whose friend has spoken unprompted. Anyone whose
+    //    wait for an answer is still running is left out.
     const allTargets = new Set<string>([
       ...occByNpc.keys(),
       ...endedActors,
-      ...idleAlive,
+      ...idleDue,
+      ...wakeNow,
       ...this.forcedPlayerWake(),
     ]);
 
-    // 5. Every target decides independently from the same completed-tick
+    // 5. Every target decides independently from the same completed-step
     //    snapshot. A submitted command is intent, not an observable event, so
     //    even co-located characters must not learn it through process order.
-    //    The next Engine tick resolves every submitted command together.
-    const targets = [...allTargets].filter((npcId) =>
-      this.dgsm.isNpcAlive(npcId)
+    //    The next step judges every submitted command together.
+    const targets = [...allTargets].filter(
+      (npcId) =>
+        this.dgsm.isNpcAlive(npcId) &&
+        !listening.has(npcId) &&
+        !stopping.has(npcId) &&
+        this.schedule.deferredUntil(npcId) === undefined
     );
     try {
       await runWithConcurrency(
@@ -399,6 +626,7 @@ export class NpcActionController {
             occurrencesForNpc:
               occurrencesForNpc.length > 0 ? occurrencesForNpc : undefined,
             ...(transitions ? { transitions } : {}),
+            ...(wakeNow.has(npcId) ? { forced: true } : {}),
             ...(npcId === playerId && reactionWait
               ? {
                   onReactionPerception: () => {
@@ -420,6 +648,7 @@ export class NpcActionController {
         }
       );
     } finally {
+      this.scheduleIdleRechecks(now);
       let replied = false;
       if (
         exchange &&
@@ -576,10 +805,26 @@ export class NpcActionController {
     };
   }
 
+  /** Whether this character has since replaced this action of theirs with
+   *  one of their own: it is something they turned away from. */
+  private replacedByOwnSuccessor(
+    characterId: string,
+    actionId: string
+  ): boolean {
+    const action = this.engine.getAction(actionId);
+    if (action?.command.actorId !== characterId) return false;
+    return this.engine
+      .getActorActions(characterId)
+      .some((a) => a.command.replacesActionId === actionId);
+  }
+
   async decide(npcId: string, opts?: DecideOpts): Promise<void> {
     // A dead player is the runner's business, like a dead NPC.
     if (!this.dgsm.isNpcAlive(npcId)) return;
-    if (this.isPlayer(npcId)) return this.decidePlayer(npcId, opts);
+    if (this.isPlayer(npcId)) {
+      this.schedule.noteDecision(npcId, this.dgsm.getGameDateTime());
+      return this.decidePlayer(npcId, opts);
+    }
 
     // Skip if NPC is busy AND nothing reached them this tick — their action
     // is already running and nothing has happened that warrants a wake-up.
@@ -588,6 +833,7 @@ export class NpcActionController {
     // pending buffer is delivered now rather than grown further.
     const fresh = opts?.occurrencesForNpc ?? [];
     if (
+      !opts?.forced &&
       this.npcHasActiveStep(npcId) &&
       fresh.length === 0 &&
       !this.pending.isFull(npcId)
@@ -595,13 +841,22 @@ export class NpcActionController {
       return;
     }
 
+    // No one decides more than MAX_DECISIONS_PER_MINUTE times a minute: over
+    // it, what reached them is held and they decide at the next whole minute.
+    if (!this.schedule.recordDecision(npcId, this.dgsm.getGameDateTime())) {
+      this.pending.hold(npcId, fresh);
+      return;
+    }
+
     // The wake gate and the noticing judgement (Decisions), before anything
     // is rendered. A character the gate lets sleep keeps this minute's
-    // occurrences for their next wake.
-    const gate = await this.consultGate(npcId, opts, [
-      ...this.pending.peek(npcId),
-      ...fresh,
-    ]);
+    // occurrences for their next wake. A forced wake is never asked.
+    const gate = opts?.forced
+      ? { skip: false }
+      : await this.consultGate(npcId, opts, [
+          ...this.pending.peek(npcId),
+          ...fresh,
+        ]);
     if (gate.skip) {
       this.pending.hold(npcId, fresh);
       return;
@@ -624,14 +879,21 @@ export class NpcActionController {
         ? decision.replyNow?.trim()
         : undefined;
     if (reply && reply.length <= 320) opts?.manualReply?.speak(reply);
-    const deferOnly = (candidate: RoleSimDecision): RoleSimDecision =>
-      candidate.tool === "act" && reply && candidate.utterance?.trim() === reply
-        ? { ...candidate, utterance: undefined }
-        : candidate;
+    const deferOnly = (candidate: RoleSimDecision): RoleSimDecision => {
+      if (!reply) return candidate;
+      if (candidate.tool === "act" && candidate.utterance?.trim() === reply) {
+        return { ...candidate, utterance: undefined };
+      }
+      // Saying again what was just replied would say it twice.
+      if (candidate.tool === "say" && candidate.words.trim() === reply) {
+        return { tool: "continue", reason: "already answered" };
+      }
+      return candidate;
+    };
     const wouldSkip = this.gateShadow.get(npcId);
     if (wouldSkip !== undefined) {
       this.gateShadow.delete(npcId);
-      const acted = decision.tool === "act";
+      const acted = decision.tool === "act" || decision.tool === "say";
       recordShadow("DECISIONS_WAKE_GATE", {
         tick: ctx.currentTime,
         npcId,
@@ -650,7 +912,8 @@ export class NpcActionController {
 
   /**
    * DECISIONS_WAKE_GATE. Hard-wake cases are never asked (their action ended,
-   * they were addressed, no history yet, a full buffer). The gate request is
+   * a result or words named them, no history yet, a full buffer — someone
+   * merely starting something, an onset, is asked about). The gate request is
    * the character's own decision prompt minus this minute's paragraph, plus
    * the structured perception. A failed request wakes them.
    *
@@ -733,6 +996,16 @@ export class NpcActionController {
     }
   }
 
+  /** The wake schedule, for the runtime snapshot. */
+  serializeWakeSchedule(): unknown {
+    return this.schedule.serialize();
+  }
+
+  /** Restore the wake schedule from a runtime snapshot. */
+  restoreWakeSchedule(data: unknown): void {
+    this.schedule = WakeSchedule.hydrate(data);
+  }
+
   /** build → submit → one retry on rejection. Shared by NPCs and the player;
    *  `redecide` is whoever made the first decision, asked again with the
    *  rejection as feedback. */
@@ -747,7 +1020,9 @@ export class NpcActionController {
     for (let attempt = 0; ; attempt++) {
       // continue / askFriend (instant tools never reach here) — nothing to
       // submit.
-      if (decision.tool !== "act") return { kind: "declined", decision };
+      if (decision.tool !== "act" && decision.tool !== "say") {
+        return { kind: "declined", decision };
+      }
 
       // D4: never pre-cancel. A live action becomes `replacesActionId`; the
       // engine resolves the interruption and the new start together on the
@@ -760,25 +1035,27 @@ export class NpcActionController {
       // decides again next tick).
       const built = buildActionCommand(
         npcId,
-        {
-          description: decision.description,
-          objectRefs: decision.objectRefs,
-          proposedDurationTicks: decision.proposedDurationTicks,
-          ...(decision.skillId !== undefined
-            ? { skillId: decision.skillId }
-            : {}),
-          ...(decision.language !== undefined
-            ? { language: decision.language }
-            : {}),
-          ...(decision.utterance !== undefined
-            ? { utterance: decision.utterance }
-            : {}),
-          // Only the player is ever offered `sleep`; an NPC's raw args keep
-          // exactly the shape they always had.
-          ...(decision.sleep === true && this.isPlayer(npcId)
-            ? { sleep: true }
-            : {}),
-        },
+        decision.tool === "say"
+          ? this.sayArgs(npcId, decision)
+          : {
+              description: decision.description,
+              objectRefs: decision.objectRefs,
+              proposedDurationSeconds: decision.proposedDurationSeconds,
+              ...(decision.skillId !== undefined
+                ? { skillId: decision.skillId }
+                : {}),
+              ...(decision.language !== undefined
+                ? { language: decision.language }
+                : {}),
+              ...(decision.utterance !== undefined
+                ? { utterance: decision.utterance }
+                : {}),
+              // Only the player is ever offered `sleep`; an NPC's raw args
+              // keep exactly the shape they always had.
+              ...(decision.sleep === true && this.isPlayer(npcId)
+                ? { sleep: true }
+                : {}),
+            },
         {
           dgsm: this.dgsm,
           ...(live ? { replacesActionId: live.id } : {}),
@@ -833,6 +1110,36 @@ export class NpcActionController {
         reason: rejectionReason ?? "command rejected",
       };
     }
+  }
+
+  /** The command a `say` stands for: its words, who they are said to, and a
+   *  description code writes — the same shape as the player's say input.
+   *  `say: true` is set here and nowhere an agent's own args could reach. */
+  private sayArgs(
+    npcId: string,
+    decision: Extract<RoleSimDecision, { tool: "say" }>
+  ): Record<string, unknown> {
+    const language = this.language.startsWith("zh") ? "zh" : "en";
+    const handles = [...new Set(decision.to)];
+    const names = handles.map((handle) => {
+      for (const npc of this.dgsm.getState().npcCharacters ?? []) {
+        if (npc.id !== handle && aliasFor(npcId, npc.id) !== handle) continue;
+        return (
+          knownAs(this.dgsm, npcId, npc.id) ?? strangerLabel(npc, language)
+        );
+      }
+      // Not a person: the boundary refuses it with its own reason.
+      return handle;
+    });
+    return {
+      description: sayDescription(names, language),
+      objectRefs: handles.map((id) => ({ id })),
+      utterance: decision.words,
+      say: true,
+      ...(decision.language !== undefined
+        ? { skillId: "Languages", language: decision.language }
+        : {}),
+    };
   }
 
   // ==================== The player's character ====================
@@ -904,7 +1211,8 @@ export class NpcActionController {
     );
     if (
       (opts?.onReactionPerception ||
-        (before.manualClock && before.mode === "manual" &&
+        (before.speed !== undefined &&
+          before.mode === "manual" &&
           this.perceptionHistory.get(playerId)?.length)) &&
       !hasOccurrences &&
       transitions.length === 0
@@ -929,7 +1237,7 @@ export class NpcActionController {
       return;
     }
 
-    if (before.manualClock) return;
+    if (before.speed !== undefined) return;
 
     const own = this.engine.getActorActions(playerId);
     // The action a player's own new command replaced ends `interrupted`;
@@ -1177,9 +1485,9 @@ export class NpcActionController {
           ...(live.startedAt !== undefined
             ? { startedAt: live.startedAt }
             : {}),
-          progressMinutes: live.progressMinutes,
-          ...(live.resolvedDurationTicks !== undefined
-            ? { resolvedDurationTicks: live.resolvedDurationTicks }
+          progressSeconds: live.progressSeconds,
+          ...(live.durationSeconds !== undefined
+            ? { durationSeconds: live.durationSeconds }
             : {}),
         }
       : undefined;

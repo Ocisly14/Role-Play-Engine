@@ -153,7 +153,7 @@ const cmd: ActionCommand = {
   issuedSceneId: "S_HOME",
   description: "I examine the lamppost across the way.",
   objectRefs: [{ kind: "item", id: "item_lamppost" }],
-  proposedDurationTicks: 1,
+  proposedDurationSeconds: 60,
 };
 
 const active: EngineAction = {
@@ -166,7 +166,7 @@ const active: EngineAction = {
   },
   status: "active",
   submittedAt: "1985-07-08T08:50:00",
-  progressMinutes: 3,
+  progressSeconds: 180,
 };
 
 function build() {
@@ -174,7 +174,7 @@ function build() {
     dgsm: makeDgsm(),
     tickId: "tick_1",
     tickStartTime: "1985-07-08T09:00:00",
-    durationMinutes: 1,
+    durationSeconds: 60,
     triggers: [
       { actionIds: ["action_c1"], reason: "new_action" },
       { actionIds: ["action_live"], reason: "duration_reached" },

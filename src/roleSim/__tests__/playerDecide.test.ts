@@ -33,11 +33,13 @@ const { NpcActionController } = await import("../npcActionController.js");
 
 const NOW = "1923-04-02T09:05:00";
 const NEXT_MINUTE = "1923-04-02T09:06:00";
-const REACTION_DEADLINE = "1923-04-02T09:07:00";
+/** NOW + PLAYER_RESPONSE_WINDOW_SECONDS. */
+const REACTION_DEADLINE = "1923-04-02T09:10:00";
 
 function makeReport(overrides: Partial<TickReport> = {}): TickReport {
   return {
     gameDateTime: NOW,
+    elapsedSeconds: 60,
     transitions: [],
     occurrences: [],
     commits: [],
@@ -82,12 +84,12 @@ function action(
       issuedSceneId: "SCN_1",
       description: "busy doing something",
       objectRefs: [],
-      proposedDurationTicks: 5,
+      proposedDurationSeconds: 300,
       ...(replacesActionId !== undefined ? { replacesActionId } : {}),
     },
     status,
     submittedAt: "t",
-    progressMinutes: 1,
+    progressSeconds: 60,
   };
 }
 
@@ -96,14 +98,14 @@ function transition(
   to: EngineActionStatus,
   actorId = "p1"
 ): ActionTransition {
-  return { actionId, actorId, from: "active", to, progressDeltaMinutes: 1 };
+  return { actionId, actorId, from: "active", to, progressDeltaSeconds: 60 };
 }
 
 const ACT: Extract<RoleSimDecision, { tool: "act" }> = {
   tool: "act",
   description: "walk to the library",
   objectRefs: [],
-  proposedDurationTicks: 5,
+  proposedDurationSeconds: 300,
 };
 
 function harness(opts: {
@@ -131,6 +133,7 @@ function harness(opts: {
       return { accepted: true, actionId: id, status: "queued" as const };
     }),
     requestInterruption: vi.fn(),
+    addEventSource: vi.fn(() => () => undefined),
   };
   const memory = {
     add: vi.fn(async () => {}),
@@ -286,7 +289,7 @@ describe("manual mode", () => {
     expect(h.submittedBy("npc_1")).toEqual([
       expect.objectContaining({
         description: "I count ten tarts into a paper box.",
-        proposedDurationTicks: 5,
+        proposedDurationSeconds: 300,
       }),
     ]);
     expect(h.submittedBy("npc_1")[0]?.utterance).toBeUndefined();
@@ -336,7 +339,7 @@ describe("manual mode", () => {
     const raw = {
       description: "I lie down to sleep.",
       objectRefs: [],
-      proposedDurationTicks: 1,
+      proposedDurationSeconds: 60,
       sleep: true,
     };
     await expect(h.controller.submitPlayerCommand(raw)).resolves.toMatchObject({
@@ -359,7 +362,7 @@ describe("manual mode", () => {
       h.controller.submitPlayerCommand({
         description: "I try the handle.",
         objectRefs: [],
-        proposedDurationTicks: 1,
+        proposedDurationSeconds: 60,
         skillId: "unavailable-fake-skill",
       })
     ).resolves.toEqual({
@@ -394,7 +397,7 @@ describe("manual mode", () => {
         ...ACT,
         description: "I take the cup from the customer.",
         objectRefs: [{ kind: "character", id: "p1" }],
-        proposedDurationTicks: 1,
+        proposedDurationSeconds: 60,
       }),
     });
     const offer = occurrence(
@@ -437,7 +440,7 @@ describe("manual mode", () => {
     expect(h.state().reactionWait).toBeUndefined();
   });
 
-  it("waits through unrelated activity and pauses at the deadline if the response is imperceptible", async () => {
+  it("closes at the deadline as no_reaction when the response is unrelated or imperceptible", async () => {
     const h = harness({
       state: {
         reactionWait: { characterIds: ["npc_1"], until: REACTION_DEADLINE },
@@ -447,18 +450,6 @@ describe("manual mode", () => {
         action("action_reply", "npc_1", "completed"),
       ],
     });
-    await h.fire(
-      makeReport({
-        gameDateTime: NEXT_MINUTE,
-        occurrences: [
-          occurrence(
-            ["action_unrelated"],
-            [{ characterId: "p1", sight: "clear", hearing: "clear" }]
-          ),
-        ],
-      })
-    );
-    expect(h.pauses).toEqual([]);
     const hiddenReply = occurrence(
       ["action_reply"],
       [{ characterId: "p1", sight: "none", hearing: "faint" }]
@@ -467,7 +458,13 @@ describe("manual mode", () => {
     await h.fire(
       makeReport({
         gameDateTime: REACTION_DEADLINE,
-        occurrences: [hiddenReply],
+        occurrences: [
+          occurrence(
+            ["action_unrelated"],
+            [{ characterId: "p1", sight: "clear", hearing: "clear" }]
+          ),
+          hiddenReply,
+        ],
       })
     );
     expect(h.pauses).toEqual([
@@ -625,6 +622,21 @@ describe("delegated mode", () => {
     // An NPC's command keeps the shape it always had.
     const [theirs] = h.submittedBy("npc_1");
     expect("sleep" in theirs).toBe(false);
+  });
+
+  it("an NPC's say becomes a say command: its words, who they are said to, and a description code writes", async () => {
+    const h = harness({
+      state: { mode: "delegated" },
+      npcDecision: () => ({ tool: "say", to: ["p1", "p1"], words: "Evening." }),
+    });
+    await h.fire(makeReport());
+
+    const [said] = h.submittedBy("npc_1");
+    expect(said.say).toBe(true);
+    expect(said.utterance).toBe("Evening.");
+    expect(said.description).toBe("I speak to an unfamiliar person.");
+    expect(said.objectRefs.map((r) => r.id)).toEqual(["p1"]);
+    expect(said.declaredSkillId).toBeUndefined();
   });
 
   it("forceWake decides a busy player with nothing perceived, then clears", async () => {

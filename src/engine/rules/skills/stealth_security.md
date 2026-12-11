@@ -3,9 +3,9 @@ id: stealth_security
 title: "Stealth & Security"
 description: "Hide, sneak, disguise, pick locks, palm objects, and forge documents."
 durationGuidance:
-  default: 5
-  range: "1-120"
-  notes: "a palmed object or a dash across a room 1-3 min; a simple lock or a hat-and-coat cover 3-5 min; sustained infiltration or a full costume 15-30 min; a forged document 60-120 min"
+  default: 300
+  range: "5-7200"
+  notes: "a palmed object or a dash across a room 5-30 s; a simple lock or a hat-and-coat cover 1-5 min; sustained infiltration or a full costume 15-30 min; a forged document 60-120 min"
 ---
 
 # Stealth & Security guidance

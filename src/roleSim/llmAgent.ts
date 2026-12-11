@@ -243,7 +243,7 @@ export class LLMRoleSimAgent implements RoleSimAgent {
         tool: "act",
         description: String(parsed.description ?? ""),
         objectRefs: refs as ActionObjectRef[],
-        proposedDurationTicks: Number(parsed.proposedDurationTicks),
+        proposedDurationSeconds: Number(parsed.proposedDurationSeconds),
         skillId:
           typeof parsed.skillId === "string" && parsed.skillId.trim() !== ""
             ? parsed.skillId
@@ -260,6 +260,19 @@ export class LLMRoleSimAgent implements RoleSimAgent {
         // so an NPC's decision has exactly the shape it always had.
         ...(parsed.sleep === true ? { sleep: true } : {}),
         ...spoken,
+      };
+    }
+    if (parsed.tool === "say") {
+      const to = Array.isArray(parsed.to)
+        ? parsed.to.filter((h): h is string => typeof h === "string")
+        : [];
+      return {
+        tool: "say",
+        to,
+        words: typeof parsed.words === "string" ? parsed.words : "",
+        ...(typeof parsed.language === "string" && parsed.language.trim() !== ""
+          ? { language: parsed.language }
+          : {}),
       };
     }
     if (parsed.tool === "askFriend") {

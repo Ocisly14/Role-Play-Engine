@@ -53,7 +53,7 @@
 //   pnpm tsx scripts/test-agent-decisions.ts --trace           # full per-tick engine trace
 //   pnpm tsx scripts/test-agent-decisions.ts --dump-prompts     # every model call to logs/prompts-<ts>/
 //   pnpm tsx scripts/test-agent-decisions.ts                   # everything
-//   Flags: --module <name> --lang <zh|en> --ticks <n> (override every case)
+//   Flags: --module <name> --lang <zh|en> --minutes <n> (override every case)
 //          --concurrency <n> --repeat <n> --full
 
 import "dotenv/config";
@@ -127,7 +127,7 @@ const LANG = opt("lang", "zh");
 const ONLY = csv(opt("only", ""));
 const ACTOR_FILTER = csv(opt("actors", ""));
 const CASES_PER_SCENARIO = Number(opt("cases", "0")) || 0; // 0 = all
-const TICK_OVERRIDE = Number(opt("ticks", "0")) || 0;
+const MINUTE_OVERRIDE = Number(opt("minutes", "0")) || 0;
 const REPEAT = Math.max(1, Number(opt("repeat", "1")) || 1);
 const CONCURRENCY = Math.max(1, Number(opt("concurrency", "3")) || 3);
 const FULL = has("full");
@@ -387,9 +387,10 @@ function prepareCase(
 
   const stage: StageSpec = {
     sceneId,
-    ticks: TICK_OVERRIDE || kase.ticks || 3,
-    // The first decide happens inside tick 1 via the controller's idle-alive
-    // path, which is a production path too — running the extra bootstrap pass
+    minutes: MINUTE_OVERRIDE || kase.minutes || 3,
+    // The first decide happens in the first step via the controller's wake
+    // schedule (an idle character who has never decided is due at once),
+    // which is a production path too — running the extra bootstrap pass
     // beforehand would only burn a full round of LLM calls on a world where
     // nothing has happened yet.
     bootstrap: false,
@@ -400,6 +401,7 @@ function prepareCase(
     actors: kase.actors.map((a, i) => ({
       npcId: a.npc,
       ...(actorScenes[i] ? { sceneId: actorScenes[i] } : {}),
+      ...(a.spot ? { spot: subst(a.spot) } : {}),
       goal: a.goal ? subst(a.goal) : undefined,
       hp: a.hp,
       san: a.san,
@@ -422,8 +424,8 @@ function prepareCase(
             ...(kase.openingEvent.by
               ? { characterId: kase.openingEvent.by }
               : {}),
-            ...(kase.openingEvent.afterTicks
-              ? { afterTicks: kase.openingEvent.afterTicks }
+            ...(kase.openingEvent.afterMinutes
+              ? { afterMinutes: kase.openingEvent.afterMinutes }
               : {}),
             ...(kase.openingEvent.harm
               ? {
@@ -496,7 +498,9 @@ interface CaseResult {
   protagonist: string;
   cast: string[];
   sceneName: string;
-  ticks: number;
+  minutes: number;
+  /** Steps the world took to run those minutes. */
+  steps: number;
   status: Status;
   /** This case's own session row — real memories live under it. */
   sessionId: string;
@@ -542,7 +546,11 @@ function summarize(
         .map((d) => d.tool),
       instantTools: obs.iterations
         .filter(
-          (d) => d.npcId === id && d.tool !== "act" && d.tool !== "continue"
+          (d) =>
+            d.npcId === id &&
+            d.tool !== "act" &&
+            d.tool !== "say" &&
+            d.tool !== "continue"
         )
         .map((d) => d.tool),
       declaredSkills: obs.decisions
@@ -566,6 +574,7 @@ function summarize(
         : {}),
     };
   }
+  result.steps = obs.ticks.length;
   result.sceneChanges = obs.ticks.flatMap((t) =>
     t.sceneChanges.map((c) => ({ tick: t.tick, ...c }))
   );
@@ -592,7 +601,7 @@ function summarize(
 // Report helpers
 // =========================================================================
 
-const AGENT_TOOL_LIST = ["act", "continue", "writeMemory"] as const;
+const AGENT_TOOL_LIST = ["act", "say", "continue", "writeMemory"] as const;
 
 function icon(s: Status): string {
   return s === "OK" ? "▪️" : s === "SKIP" ? "⏭️ " : "❌";
@@ -645,7 +654,7 @@ function autoScenario(
       const roster = TABLE.roster[(index * 3 + i) % TABLE.roster.length];
       return {
         label: `${roster.id}｜自动生成 #${i + 1}`,
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: roster.id,
@@ -683,23 +692,24 @@ async function main(): Promise<void> {
 
   if (LIST_ONLY) {
     const totalCases = scenarios.reduce((n, s) => n + s.cases.length, 0);
-    const totalTicks = scenarios.reduce(
+    const totalMinutes = scenarios.reduce(
       (n, s) =>
-        n + s.cases.reduce((m, c) => m + (TICK_OVERRIDE || c.ticks || 3), 0),
+        n +
+        s.cases.reduce((m, c) => m + (MINUTE_OVERRIDE || c.minutes || 3), 0),
       0
     );
-    const actorTicks = scenarios.reduce(
+    const actorMinutes = scenarios.reduce(
       (n, s) =>
         n +
         s.cases.reduce(
-          (m, c) => m + (TICK_OVERRIDE || c.ticks || 3) * c.actors.length,
+          (m, c) => m + (MINUTE_OVERRIDE || c.minutes || 3) * c.actors.length,
           0
         ),
       0
     );
     console.log(
-      `${scenarios.length} 个场景 · ${totalCases} 个 case · 合计 ${totalTicks} tick\n` +
-        `粗估 LLM 调用量：约 ${actorTicks * 3}-${actorTicks * 4} 次（角色·tick = ${actorTicks}）\n` +
+      `${scenarios.length} 个场景 · ${totalCases} 个 case · 合计 ${totalMinutes} 分钟\n` +
+        `粗估 LLM 调用量：约 ${actorMinutes * 3}-${actorMinutes * 4} 次（角色·分钟 = ${actorMinutes}）\n` +
         `花名册 ${TABLE.roster.length} 人 · 技能域 ${SKILL_CATALOG.length} 个` +
         `（--full 会另外生成 ${autoScenarios.length} 个场景）\n`
     );
@@ -708,7 +718,7 @@ async function main(): Promise<void> {
       for (const c of s.cases) {
         const cast = c.actors.map((a) => a.npc).join(" + ");
         console.log(
-          `      · ${pad(`${TICK_OVERRIDE || c.ticks || 3}t`, 4)} ${pad(cast, 46)} ${c.label}`
+          `      · ${pad(`${MINUTE_OVERRIDE || c.minutes || 3}m`, 4)} ${pad(cast, 46)} ${c.label}`
         );
       }
     }
@@ -743,9 +753,9 @@ async function main(): Promise<void> {
     }
   }
 
-  const totalTicks = prepared.reduce((n, p) => n + p.stage.ticks, 0);
+  const totalMinutes = prepared.reduce((n, p) => n + p.stage.minutes, 0);
   console.log(
-    `[run] ${scenarios.length} 场景 · ${prepared.length} case · ${totalTicks} tick · ` +
+    `[run] ${scenarios.length} 场景 · ${prepared.length} case · ${totalMinutes} 分钟 · ` +
       `并发 ${CONCURRENCY}${REPEAT > 1 ? ` · repeat ${REPEAT}` : ""}\n`
   );
 
@@ -774,7 +784,8 @@ async function main(): Promise<void> {
       protagonist: prep.protagonist,
       cast: prep.kase.actors.map((a) => a.npc),
       sceneName: prep.sceneName,
-      ticks: prep.stage.ticks,
+      minutes: prep.stage.minutes,
+      steps: 0,
       status: "OK",
       sessionId: "",
       notes: [],
@@ -906,7 +917,7 @@ async function main(): Promise<void> {
 
     const lines = [
       `${icon(result.status)} [${String(done).padStart(3)}/${prepared.length}] ${result.caseId}${REPEAT > 1 ? `@${result.run}` : ""} — ${result.label}`,
-      `      舞台 : ${result.sceneName} · ${result.cast.join(" + ")} · ${result.ticks} tick · ${(result.elapsedMs / 1000).toFixed(0)}s`,
+      `      舞台 : ${result.sceneName} · ${result.cast.join(" + ")} · ${result.minutes} 分钟 / ${result.steps} 步 · ${(result.elapsedMs / 1000).toFixed(0)}s`,
       `      LLM  : ${formatUsageLine(result.usage)}`,
     ];
     for (const [npcId, a] of Object.entries(result.actors)) {
@@ -946,9 +957,9 @@ async function main(): Promise<void> {
       lines.push(`      拒绝 : ${cmd.npcId} — ${cmd.reason ?? "?"}`);
     }
     for (const t of result.transitions) {
-      if (t.resolvedDurationTicks === undefined) continue;
+      if (t.durationSeconds === undefined) continue;
       lines.push(
-        `      时长 : ${t.npcId} Engine 定 ${t.resolvedDurationTicks} tick${
+        `      时长 : ${t.npcId} Engine 定 ${t.durationSeconds} 秒${
           t.timingReason ? ` — ${t.timingReason.slice(0, 60)}` : ""
         }`
       );
@@ -993,8 +1004,8 @@ async function main(): Promise<void> {
     for (const q of result.actionsAtEnd) {
       lines.push(
         `      在途 : ${q.npcId} "${q.description}" (${q.status}, ${
-          q.progressMinutes
-        }/${q.resolvedDurationTicks ?? "?"}分钟) — 结束时未完成，tick 不够，非未行动`
+          q.progressSeconds
+        }/${q.durationSeconds ?? "?"}秒) — 结束时未完成，时间不够，非未行动`
       );
     }
     if (result.notes.length > 0)
@@ -1165,11 +1176,12 @@ async function main(): Promise<void> {
           sceneName: p.sceneName,
           destId: p.destId,
           destName: p.destName,
-          ticks: p.stage.ticks,
+          minutes: p.stage.minutes,
           sceneNote: p.sceneNote,
           skipped: p.skipped,
           actors: p.stage.actors.map((a) => ({
             npcId: a.npcId,
+            spot: a.spot,
             goal: a.goal,
             hp: a.hp,
             conditions: a.conditions,

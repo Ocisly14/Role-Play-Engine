@@ -7,7 +7,7 @@
     "y": 464,
     "z": 17
   },
-  "setting": "一间狭长的临街大屋,天花板不高,临街一面是整排玻璃窗。窗下一排四人卡座,墨绿人造革靠背[item.bluebird_dining.booths];屋子当中一条长条柜台从店门一直伸到后厨门,前头一溜固定转凳[item.bluebird_dining.lunch_counter]。柜台角落立着一台镀铬咖啡机[item.bluebird_dining.espresso_machine],旁边是一只玻璃点心柜[item.bluebird_dining.pastry_case],柜旁墙上挂着一块小黑板[item.bluebird_dining.menu_board];柜台尽头是一台黄铜面板的机械收银机[item.bluebird_dining.cash_register]。柜台里侧墙上装着一部黑色壁挂电话[item.bluebird_dining.wall_phone],再往上挂着一只圆盘挂钟[item.bluebird_dining.wall_clock]。天花板下吊着两排乳白玻璃灯罩[item.bluebird_dining.ceiling_lights]。门边立着一只木条报纸架[item.bluebird_dining.newspaper_rack]。墙皮和卡座的人造革里浸着经年的咖啡和烤面包味。最里那个角落的卡座看得见整个堂座,看不见街。临街的玻璃门上挂着一块两面木牌[item.bluebird_dining.door_sign],推门出去就是主街[ROAD_main_street];柜台后一扇带小圆窗的弹簧双开门通向后厨[SCN_bluebird_kitchen],一推一放都要咣当两声。",
+  "setting": "一间狭长的临街大屋,天花板不高,临街一面是整排玻璃窗。窗下一排六个四人卡座,墨绿人造革靠背[item.bluebird_dining.booths];屋子当中一条长条柜台从店门一直伸到后厨门,前头一溜固定转凳[item.bluebird_dining.lunch_counter]。柜台靠店门那头有一块带铰链的台板,掀起来才进得了柜台里侧;柜台里侧是一条窄过道,一直通到后厨门,从堂座这边去后厨只能先过台板。柜台角落立着一台镀铬咖啡机[item.bluebird_dining.espresso_machine],旁边是一只玻璃点心柜[item.bluebird_dining.pastry_case],柜旁墙上挂着一块小黑板[item.bluebird_dining.menu_board];柜台尽头是一台黄铜面板的机械收银机[item.bluebird_dining.cash_register]。柜台里侧墙上装着一部黑色壁挂电话[item.bluebird_dining.wall_phone],再往上挂着一只圆盘挂钟[item.bluebird_dining.wall_clock]。天花板下吊着两排乳白玻璃灯罩[item.bluebird_dining.ceiling_lights]。门边立着一只木条报纸架[item.bluebird_dining.newspaper_rack]。墙皮和卡座的人造革里浸着经年的咖啡和烤面包味。最里那个角落的卡座看得见整个堂座,看不见街。临街的玻璃门上挂着一块两面木牌[item.bluebird_dining.door_sign],推门出去就是主街[ROAD_main_street];柜台后一扇带小圆窗的弹簧双开门通向后厨[SCN_bluebird_kitchen],一推一放都要咣当两声。",
   "parentLocationId": "bluebird_diner",
   "indoor": true,
   "references": {

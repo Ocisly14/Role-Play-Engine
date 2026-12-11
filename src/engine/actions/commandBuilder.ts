@@ -77,9 +77,12 @@ export function buildActionCommand(
       : {}),
     description: args.description,
     objectRefs: args.objectRefs,
-    proposedDurationTicks: args.proposedDurationTicks,
+    ...(args.proposedDurationSeconds !== undefined
+      ? { proposedDurationSeconds: args.proposedDurationSeconds }
+      : {}),
     ...(args.utterance !== undefined ? { utterance: args.utterance } : {}),
     ...(args.sleep === true ? { sleep: true } : {}),
+    ...(args.say === true ? { say: true } : {}),
   };
 
   if (args.skillId !== undefined) {

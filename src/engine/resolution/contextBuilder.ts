@@ -21,15 +21,21 @@
 // reference. They are never rendered into the prompt.
 
 import type { DynamicGameStateManager } from "../../state/DynamicGameState.js";
-import {
-  citedIds,
-  isInPlainView,
-} from "../../state/perceivedLocation.js";
-import type { RoadNode, TownTopology } from "../../state/topologyTypes.js";
+import { diffMinutes } from "../../state/gameClock.js";
+import { citedIds, isInPlainView } from "../../state/perceivedLocation.js";
+import type {
+  CharacterPosition,
+  RoadNode,
+  TownTopology,
+} from "../../state/topologyTypes.js";
 import type { DynamicScene, Item, SceneConnection } from "../../state/types.js";
 import type { ActionCommand, EngineAction } from "../actions/types.js";
 import { ACTION_SCHEMA_VERSION } from "../actions/types.js";
 import type { GameTime } from "../core/types.js";
+import {
+  type UnattendedProcess,
+  itemWhereabouts,
+} from "../processes/unattendedProcesses.js";
 import { catalogSkillName } from "../rules/skillCatalog.js";
 import {
   type PlaceLookup,
@@ -48,6 +54,7 @@ import type {
   PlaceSnapshot,
   ResolutionTrigger,
   Surroundings,
+  UnattendedProcessSnapshot,
   WorldGraph,
   WorldInvariant,
 } from "./types.js";
@@ -82,7 +89,7 @@ export const WORLD_INVARIANTS: WorldInvariant[] = [
   {
     id: "engine-owned-timing",
     description:
-      "The Engine sets resolvedDurationTicks only for a non-movement action when it starts; code derives movement duration and every nextWakeAt. The actor's proposal is advisory.",
+      "The Engine sets resolvedDurationSeconds (whole seconds) only for a non-movement action when it starts; code derives movement and speaking time, every action's durationSeconds and every nextWakeAt. The actor's proposal is advisory.",
   },
 ];
 
@@ -90,7 +97,7 @@ export interface BuildContextParams {
   dgsm: DynamicGameStateManager;
   tickId: string;
   tickStartTime: GameTime;
-  durationMinutes: number;
+  durationSeconds: number;
   triggers: ResolutionTrigger[];
   newCommands: ActionCommand[];
   activeActions: EngineAction[];
@@ -98,6 +105,13 @@ export interface BuildContextParams {
   deterministicResults?: DeterministicResult[];
   /** Narration language for everything the session writes. Default English. */
   narrationLanguage?: string;
+  /** Settlements only: the unattended processes it looks at (design
+   *  2026-11-20 §6). Their places are involved places, so the thing, what
+   *  is around it and who could perceive it are all in the request. */
+  dueProcesses?: UnattendedProcess[];
+  /** Settlements only: per settling action, what touched it since it
+   *  started (OccurrenceHistory). */
+  sinceStarted?: Record<string, Array<{ at: GameTime; facts: string[] }>>;
 }
 
 interface PlaceEntry {
@@ -287,6 +301,56 @@ export function buildEngineResolutionContext(
     }
   }
 
+  // ── Due unattended processes: where each thing is joins the involved
+  //    set — the place it lies in, or the person carrying it. ──
+  const processes: UnattendedProcessSnapshot[] = [];
+  const processOrigins: Array<{
+    placeId: string;
+    position: CharacterPosition;
+  }> = [];
+  for (const p of params.dueProcesses ?? []) {
+    const where = itemWhereabouts(dgsm, p.itemId);
+    if (!where) continue;
+    if (where.holder.startsWith("scene:")) {
+      involvedPlaceIds.add(where.holder.slice("scene:".length));
+    } else {
+      involvedActorIds.add(where.holder);
+    }
+    if (where.placeId) {
+      involvedPlaceIds.add(where.placeId);
+      const entry = placeById.get(where.placeId);
+      if (entry) {
+        processOrigins.push({
+          placeId: where.placeId,
+          position:
+            entry.kind === "road"
+              ? {
+                  type: "road",
+                  roadId: where.placeId,
+                  position: where.item.position ?? 0.5,
+                }
+              : { type: "scene", sceneId: where.placeId },
+        });
+      }
+    }
+    processes.push({
+      processId: p.id,
+      itemId: p.itemId,
+      itemName: where.item.name,
+      ...(where.placeId ? { placeId: where.placeId } : {}),
+      holder: where.holder,
+      untouchedSince: p.untouchedSince,
+      untouchedMinutes: Math.max(
+        0,
+        diffMinutes(params.tickStartTime, p.untouchedSince)
+      ),
+      ...(p.lastCheckedAt ? { lastCheckedAt: p.lastCheckedAt } : {}),
+      ...(where.item.description
+        ? { description: where.item.description }
+        : {}),
+    });
+  }
+
   // ── Tier 2: full snapshots of the involved places. ──
   const places: PlaceSnapshot[] = [];
   for (const placeId of involvedPlaceIds) {
@@ -321,6 +385,7 @@ export function buildEngineResolutionContext(
       name: npc.name,
       ...(npc.occupation !== undefined ? { occupation: npc.occupation } : {}),
       ...(npc.appearance !== undefined ? { appearance: npc.appearance } : {}),
+      ...(npc.epithet !== undefined ? { epithet: npc.epithet } : {}),
       alive: dgsm.isNpcAlive(npc.id),
       attributes: { ...npc.attributes } as unknown as Record<string, number>,
       skills: Object.fromEntries(
@@ -361,6 +426,7 @@ export function buildEngineResolutionContext(
             params.triggers.some((t) => t.actionIds.includes(a.id))
           )
           .map((a) => a.command.actorId),
+        extraOrigins: processOrigins,
         characters,
         detailedPlaceIds: involvedPlaceIds,
         placeById,
@@ -376,7 +442,7 @@ export function buildEngineResolutionContext(
     tick: {
       tickId: params.tickId,
       tickStartTime: params.tickStartTime,
-      durationMinutes: params.durationMinutes,
+      durationSeconds: params.durationSeconds,
     },
     rules: {
       resolutionGuide: "src/engine/rules/world-action-resolution.md",
@@ -405,11 +471,13 @@ export function buildEngineResolutionContext(
     actions: {
       newCommands: params.newCommands,
       activeActions: params.activeActions,
+      ...(params.sinceStarted ? { sinceStarted: params.sinceStarted } : {}),
     },
     events: {
       objectiveWorldEvents: params.objectiveWorldEvents ?? [],
       deterministicResults: params.deterministicResults ?? [],
     },
+    ...(processes.length > 0 ? { processes } : {}),
   };
 }
 
@@ -417,6 +485,8 @@ function buildSurroundings(
   dgsm: DynamicGameStateManager,
   params: {
     settlingActorIds: string[];
+    /** Places a due process is at: perception is graded from there too. */
+    extraOrigins?: Array<{ placeId: string; position: CharacterPosition }>;
     characters: CharacterSnapshot[];
     detailedPlaceIds: ReadonlySet<string>;
     placeById: Map<string, PlaceEntry>;
@@ -435,6 +505,9 @@ function buildSurroundings(
         originPositions.set(actor.locationId, actor.position);
       }
     }
+  }
+  for (const { placeId, position } of params.extraOrigins ?? []) {
+    if (!originPositions.has(placeId)) originPositions.set(placeId, position);
   }
   const living = params.characters.filter((c) => c.alive && c.position);
   // Optional calls, like getTopology above: a partial manager (tests, tools)

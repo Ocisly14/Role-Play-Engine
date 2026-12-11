@@ -9,6 +9,7 @@
 // (src/engine/weather/) to judge it from the places' own prose.
 
 import type { DynamicGameStateManager } from "../../state/DynamicGameState.js";
+import { addSeconds } from "../../state/gameClock.js";
 import {
   type FeatureReadContext,
   makeDGSMFeatureReadContext,
@@ -453,6 +454,15 @@ Weather affects outdoor scenes only (skill penalties; in severe weather the weat
    * getAllFeatureStates loop is replaced by reading the single bucket for
    * anchorId.
    */
+  /** The next transition check: when the region has spent
+   *  TRANSITION_CHECK_INTERVAL_MINUTES in its present state. */
+  nextChangeAt(anchorId: string, ctx: FeatureReadContext): string | null {
+    const state = ctx.getFeatureState<WeatherRegionState>(anchorId);
+    if (!state) return null;
+    const minutes = TRANSITION_CHECK_INTERVAL_MINUTES - state.minutesInState;
+    return addSeconds(ctx.gameDateTime, Math.max(1, Math.ceil(minutes * 60)));
+  },
+
   onTick(anchorId: string, ctx: FeatureReadContext): StateChange[] {
     const state = ctx.getFeatureState<WeatherRegionState>(anchorId);
     if (!state) return [];
@@ -461,7 +471,7 @@ Weather affects outdoor scenes only (skill penalties; in severe weather the weat
     const next: WeatherRegionState = {
       ...state,
       affectedSceneIds: [...state.affectedSceneIds],
-      minutesInState: state.minutesInState + ctx.tickDurationMinutes,
+      minutesInState: state.minutesInState + ctx.elapsedSeconds / 60,
     };
     let transitioned = false;
     while (next.minutesInState >= TRANSITION_CHECK_INTERVAL_MINUTES) {

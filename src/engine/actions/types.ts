@@ -18,7 +18,14 @@ import type {
 /** Bumped whenever a persisted ActionCommand / EngineAction shape changes
  *  incompatibly. Snapshots carrying a different version are rejected outright
  *  (decision 2026-08-26: no legacy-snapshot compatibility). */
-export const ACTION_SCHEMA_VERSION = 2;
+export const ACTION_SCHEMA_VERSION = 4;
+
+/** The span any action can be judged to take, in seconds: five seconds (the
+ *  shortest thing anyone does — the first Decisions duration bin) to seven
+ *  days (the last). An actor's estimate and the start judgement's duration
+ *  are both held to it. */
+export const MIN_DURATION_SECONDS = 5;
+export const MAX_DURATION_SECONDS = 604_800;
 
 // ==================== Agent-facing references ====================
 
@@ -47,9 +54,10 @@ export type ActionObjectRef = ActionEntityRef;
 export interface ActToolArgs {
   description: string;
   objectRefs: ActionObjectRef[];
-  /** Actor's proposed commitment/estimate in ticks. Intent only — the Engine
-   *  decides the authoritative `resolvedDurationTicks`. */
-  proposedDurationTicks: number;
+  /** Actor's own estimate in seconds. Intent only — the Engine decides the
+   *  authoritative duration. Absent when the actor gave none (a say, the
+   *  player's input without one): no number is put to the Engine then. */
+  proposedDurationSeconds?: number;
   /** Skill the actor consciously employs. Any known CoC skill name is
    *  acceptable (trained value from the profile, base value otherwise). */
   skillId?: string;
@@ -62,6 +70,10 @@ export interface ActToolArgs {
    *  player's `act`; the boundary accepts it from anyone but it means
    *  nothing to the Engine — autosave reads it. */
   sleep?: boolean;
+  /** The command is nothing but its `utterance`: written by `say` (an NPC's
+   *  say tool, the player's say input). Never offered on `act` — the agent
+   *  layer builds act args field by field, so a model cannot set it there. */
+  say?: boolean;
 }
 
 // ==================== Trusted command ====================
@@ -83,8 +95,12 @@ export interface ActionCommand extends TrustedActionEnvelope {
   description: string;
   utterance?: string;
   objectRefs: ActionObjectRef[];
-  /** Role-proposed commitment/estimate; Engine may accept, shorten or extend. */
-  proposedDurationTicks: number;
+  /** The actor's own estimate in seconds, advisory; the Engine may accept,
+   *  shorten or extend it. Absent when they gave none. */
+  proposedDurationSeconds?: number;
+  /** Not to be started before this instant: set on a command sent back to
+   *  the inbox by a start judgement that failed. */
+  notBefore?: GameTime;
   /** Copied from the tool's `skillId` after validation — the name only. This
    *  is the skill that gets checked; the Engine sets its difficulty when the
    *  action starts and code rolls it when the action's time is spent. */
@@ -99,6 +115,10 @@ export interface ActionCommand extends TrustedActionEnvelope {
   /** Copied from the tool's `sleep` when the actor marked this act as going
    *  to sleep. Absent otherwise. Not read by the Engine. */
   sleep?: boolean;
+  /** Nothing but its words (`say`): clocked by the time they take to say,
+   *  delivered the moment they have been said, and listened to before
+   *  anyone answers. Decided by the command's kind, never inferred. */
+  say?: boolean;
 }
 
 /** Intake answer to a submitted command. A receipt, not a world outcome. */
@@ -158,11 +178,24 @@ export interface EngineAction {
   submittedAt: GameTime;
   startedAt?: GameTime;
   lastAdvancedAt?: GameTime;
-  progressMinutes: number;
-  /** Engine-owned authoritative duration decided from the action and world
-   *  state. Never copied from `proposedDurationTicks` without judgement. */
-  resolvedDurationTicks?: number;
+  /** Seconds of world time spent on this action so far. */
+  progressSeconds: number;
+  /** Authoritative duration in seconds, decided when the action starts: the
+   *  Engine's judgement, or code's (a route's walking time, a line's
+   *  speaking time). Never copied from `proposedDurationSeconds` without
+   *  judgement. */
+  durationSeconds?: number;
   nextWakeAt?: GameTime;
+  /** When the command's words have been said: when the action is done
+   *  (start + its duration). For words alone that is the time they take to
+   *  say; for an action that also does something, its end — the words are
+   *  said as it is done. Set at the start for a command with an utterance. */
+  speechDueAt?: GameTime;
+  /** The command is nothing but its words (clocked by them). Only then does
+   *  whoever it is said to wait for it before answering. */
+  wordsOnly?: boolean;
+  /** The words have landed (or never will: the action ended before them). */
+  speechDelivered?: boolean;
   /** The bar the Engine set when this action started, before any roll
    *  existed. Immutable once written. */
   check?: {
@@ -213,11 +246,12 @@ export interface ActionTransition {
    *  action (completed when its duration was spent, interrupted when it was
    *  cut short); silence keeps it active. */
   to: EngineActionStatus;
-  /** Minutes the clock actually advanced for this action since it was last
+  /** Seconds the clock actually advanced for this action since it was last
    *  touched. Computed from the clock — the Engine has no say. */
-  progressDeltaMinutes: number;
-  /** Set or revised only by the Engine; never an authoritative Tool result. */
-  resolvedDurationTicks?: number;
+  progressDeltaSeconds: number;
+  /** The duration a start sets, in seconds (the Engine's whole minutes × 60,
+   *  or code's derived time). */
+  durationSeconds?: number;
   timingReason?: string;
   nextWakeAt?: GameTime;
   reason?: string;
@@ -231,6 +265,11 @@ export interface ActionTransition {
    *  `unstatedHop`: `reason` is for the log, these ids are for the words
    *  the actor reads. */
   notAboard?: { vehicleId: string; interiorSceneId: string };
+  /** Set when this transition is a start refused because the action takes
+   *  the actor out of `fromId` but cites no place to go to — no route can
+   *  come from it, and settling it would narrate an arrival that never
+   *  moves them. Same division of labour as `unstatedHop`. */
+  uncitedDeparture?: { fromId: string };
 }
 
 // ==================== World deltas ====================
@@ -250,7 +289,13 @@ export type CharacterStateOperation =
    * them sees. For what really changed and stays changed (a beard gone, a
    * scar); a passing state is a condition.
    */
-  | { kind: "setAppearance"; appearance: string }
+  | {
+      kind: "setAppearance";
+      appearance: string;
+      /** What a stranger calls them with this appearance (profile
+       *  `epithet`), rewritten with it so the two never disagree. */
+      epithet?: string;
+    }
   | { kind: "addCondition"; condition: CharacterCondition }
   | { kind: "removeCondition"; conditionId: string };
 
@@ -359,6 +404,8 @@ export type WorldDelta = CharacterChange | SceneChange | ItemChange;
 
 export type WorldDeltaSource =
   | { kind: "action"; actionId: string }
+  /** An unattended process's own settlement (`PROC_<itemId>`). */
+  | { kind: "process"; processId: string }
   | { kind: "subsystem"; subsystemId: string }
   | { kind: "scriptedEvent"; eventId: string };
 

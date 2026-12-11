@@ -87,7 +87,7 @@ describe("skill guidance documents", () => {
 
   it("gives every skill duration guidance the Engine can ground timing on", () => {
     // `renderSkillGuidance` prints this into the resolution request, and the
-    // Engine sets the authoritative resolvedDurationTicks from it. A missing
+    // Engine sets the authoritative resolvedDurationSeconds from it. A missing
     // block silently sends the Engine back to estimating.
     for (const ref of refs) {
       const guidance = ref.durationGuidance;

@@ -87,7 +87,7 @@ const cmd: ActionCommand = {
   issuedSceneId: "SCN_1",
   description: "I walk to the far room.",
   objectRefs: [],
-  proposedDurationTicks: 3,
+  proposedDurationSeconds: 180,
 };
 
 const LIVE = "action_live";
@@ -106,8 +106,8 @@ function activeAction(overrides: Partial<EngineAction> = {}): EngineAction {
     status: "active",
     submittedAt: "1923-04-02T09:00:00",
     startedAt: "1923-04-02T09:10:00",
-    progressMinutes: 5,
-    resolvedDurationTicks: 5,
+    progressSeconds: 300,
+    durationSeconds: 300,
     nextWakeAt: "1923-04-02T09:15:00",
     ...overrides,
   };
@@ -125,8 +125,8 @@ const talkingAction = (): EngineAction =>
       description: "I greet him.",
       utterance: "Good morning.",
     },
-    progressMinutes: 1,
-    resolvedDurationTicks: 1,
+    progressSeconds: 60,
+    durationSeconds: 60,
   });
 
 /** A second queued command, silent and non-travel: it owes a duration. */
@@ -135,7 +135,7 @@ const cmd2: ActionCommand = {
   commandId: "c2",
   actorId: "npc_2",
   description: "I force the cabinet lock.",
-  proposedDurationTicks: 2,
+  proposedDurationSeconds: 120,
 };
 
 /**
@@ -176,7 +176,7 @@ function makeContext(
     tick: {
       tickId: "tick_1",
       tickStartTime: "1923-04-02T09:15:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
     },
     rules: {
       resolutionGuide: "src/engine/rules/world-action-resolution.md",
@@ -331,7 +331,7 @@ const roll = (id: string, args: object = { formula: "1d6" }) =>
   turn([{ id, name: "damageRoll", args }]);
 
 /** What a tick with one starting movement action submits, phase by phase.
- *  A movement action leaves the clock to the route: `resolvedDurationTicks`
+ *  A movement action leaves the clock to the route: `resolvedDurationSeconds`
  *  on it is refused by the validator, and the runtime derives the time. */
 const BASE_ANSWERS: Record<ResolutionPhase, object> = {
   endings: { endings: [] },
@@ -459,7 +459,6 @@ const LIVE_TRACE = {
   occurrences: [
     {
       actionIds: [LIVE],
-      speech: false,
       perceivers: [{ characterId: "npc_2", sight: "clear", hearing: "clear" }],
       content: "The cabinet door gives way.",
     },
@@ -558,9 +557,7 @@ describe("resolveTick — the staged runner", () => {
       expect.objectContaining({ actionId: "action_c1", to: "active" }),
     ]);
     // Travel time is the movement runtime's: nothing is clocked here.
-    expect(start.resolution.transitions[0].resolvedDurationTicks).toBe(
-      undefined
-    );
+    expect(start.resolution.transitions[0].durationSeconds).toBe(undefined);
     expect(start.movementInits.action_c1).toEqual({ route: ["SCN_FAR"] });
     expect(start.checkInits).toEqual({});
     expect(start.codeToolInvocations).toEqual([]);
@@ -580,7 +577,6 @@ describe("resolveTick — the staged runner", () => {
           occurrences: [
             {
               actionIds: [LIVE],
-              speech: false,
               perceivers: [
                 { characterId: "npc_2", sight: "clear", hearing: "clear" },
               ],
@@ -662,22 +658,12 @@ describe("resolveTick — the staged runner", () => {
     expect(phasesRequested()).toEqual([...SESSION_PHASES.settlement]);
   });
 
-  it("pure speech: a pure_speech decision plus its speech row ends the action with no ending row", async () => {
+  it("pure speech: a pure_speech decision ends the action with a null outcome and no occurrence", async () => {
+    // Its words were delivered by code when they were said; the settlement
+    // owes nothing for them.
     script(
       ...settlementPath({
         endings: { endings: [{ actionId: TALK, mode: "pure_speech" }] },
-        occurrences: {
-          occurrences: [
-            {
-              actionIds: [TALK],
-              speech: true,
-              targetIds: ["npc_1"],
-              perceivers: [
-                { characterId: "npc_1", sight: "clear", hearing: "clear" },
-              ],
-            },
-          ],
-        },
       })
     );
 
@@ -688,20 +674,53 @@ describe("resolveTick — the staged runner", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // The assembled resolution the gate judged carries NO ending row for it:
-    // the speech row is the whole answer.
+    // The assembled resolution the gate judged ends it with a null outcome,
+    // the same as no_change: the endings phase's distinction buys only its
+    // own checks (pure speech needs words).
     const judged = gate.mock.calls[0][0] as { ending: unknown[] };
-    expect(judged.ending).toEqual([]);
-    // The clock still closes the action, with no reason — what came of it is
-    // the words, delivered by the row.
+    expect(judged.ending).toEqual([{ actionId: TALK, outcome: null }]);
+    // The clock still closes the action, with no reason.
     const closed = result.resolution.transitions.find(
       (t) => t.actionId === TALK
     );
     expect(closed).toMatchObject({ to: "completed" });
     expect(closed?.reason).toBeUndefined();
+    expect(result.resolution.occurrences).toEqual([]);
   });
 
-  it("delivers an interrogation's observable conduct and exact words without a check", async () => {
+  it("a pure_speech action cited by a row is refused in the occurrence phase", async () => {
+    const row = {
+      actionIds: [TALK],
+      targetIds: ["npc_1"],
+      perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
+      content: "He says good morning.",
+    };
+    script(
+      ...retrying(
+        "occurrences",
+        {
+          endings: { endings: [{ actionId: TALK, mode: "pure_speech" }] },
+          occurrences: { occurrences: [row] },
+        },
+        accept("occurrences", { occurrences: [] })
+      )
+    );
+
+    const result = await resolveTick(
+      makeContext({ kind: "settlement", talk: true }),
+      makeDeps()
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.resolution.occurrences).toEqual([]);
+    const rejection = lastToolResults(requests()[5])[0].content;
+    expect(rejection).toContain(
+      `"${TALK}" was decided as pure speech, but a row cites it — its words were already delivered when they were said`
+    );
+  });
+
+  it("an interrogation's outcome owes one content row; its words are not the settlement's to deliver", async () => {
     const context = makeContext({ kind: "settlement", talk: true });
     const [action] = context.actions.activeActions;
     action.command.description =
@@ -717,15 +736,7 @@ describe("resolveTick — the staged runner", () => {
           endings: [{ actionId: TALK, mode: "outcome", outcome: conduct }],
         },
         occurrences: {
-          occurrences: [
-            { actionIds: [TALK], speech: false, content: conduct, perceivers },
-            {
-              actionIds: [TALK],
-              speech: true,
-              targetIds: ["npc_1"],
-              perceivers,
-            },
-          ],
+          occurrences: [{ actionIds: [TALK], content: conduct, perceivers }],
         },
       })
     );
@@ -733,15 +744,21 @@ describe("resolveTick — the staged runner", () => {
     const result = await resolveTick(context, makeDeps());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const [gesture, speech] = result.resolution.occurrences;
-    expect(gesture.facts[0].content).toBe(conduct);
-    expect(speech.facts[0].content).toBe("Where were you that night?");
-    expect(gesture.perceivers).toEqual(perceivers);
-    expect(speech.perceivers).toEqual(perceivers);
-    expect(speech.participants).toContainEqual({
-      characterId: "npc_1",
-      role: "target",
+    // One obligation for the one outcome — no second "speech" obligation.
+    expect(instructionOf(requests()[4])).toContain(
+      `## Required occurrence coverage (1 obligations)\n[\n {\n  "actionId": "${TALK}"\n }\n]`
+    );
+    expect(result.resolution.occurrences).toHaveLength(1);
+    const [gesture] = result.resolution.occurrences;
+    expect(gesture.facts).toHaveLength(1);
+    expect(gesture.facts[0]).toMatchObject({
+      type: "action_result",
+      content: conduct,
     });
+    expect(JSON.stringify(result.resolution.occurrences)).not.toContain(
+      "Where were you that night?"
+    );
+    expect(gesture.perceivers).toEqual(perceivers);
     expect(result.resolution.characterChanges).toEqual([]);
   });
 
@@ -756,25 +773,10 @@ describe("resolveTick — the staged runner", () => {
     });
 
     const NO_CHANGE = { endings: [{ actionId: LIVE, mode: "no_change" }] };
-    const TALK_ROW = {
-      occurrences: [
-        {
-          actionIds: [TALK],
-          speech: true,
-          targetIds: ["npc_1"],
-          perceivers: [
-            { characterId: "npc_1", sight: "clear", hearing: "clear" },
-          ],
-        },
-      ],
-    };
 
-    it("on: every ending no_change → only endings and occurrences are requested", async () => {
+    it("on: every ending no_change → only endings are requested", async () => {
       vi.stubEnv("DECISIONS_PHASE_SKIP", "on");
-      script(
-        accept("endings", NO_CHANGE),
-        accept("occurrences", BASE_ANSWERS.occurrences)
-      );
+      script(accept("endings", NO_CHANGE));
 
       const result = await resolveTick(
         makeContext({ kind: "settlement", ending: true }),
@@ -783,20 +785,20 @@ describe("resolveTick — the staged runner", () => {
 
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(phasesRequested()).toEqual(["endings", "occurrences"]);
+      expect(phasesRequested()).toEqual(["endings"]);
       expect(result.resolution.characterChanges).toEqual([]);
       expect(result.resolution.itemChanges).toEqual([]);
       expect(result.resolution.sceneChanges).toEqual([]);
+      expect(result.resolution.occurrences).toEqual([]);
       expect(gate).toHaveBeenCalledTimes(1);
     });
 
-    it("on: a pure_speech ending skips them too", async () => {
+    it("on: a pure_speech settlement makes no occurrences request either", async () => {
       vi.stubEnv("DECISIONS_PHASE_SKIP", "on");
       script(
         accept("endings", {
           endings: [{ actionId: TALK, mode: "pure_speech" }],
-        }),
-        accept("occurrences", TALK_ROW)
+        })
       );
 
       const result = await resolveTick(
@@ -805,7 +807,81 @@ describe("resolveTick — the staged runner", () => {
       );
 
       expect(result.ok).toBe(true);
-      expect(phasesRequested()).toEqual(["endings", "occurrences"]);
+      if (!result.ok) return;
+      expect(phasesRequested()).toEqual(["endings"]);
+      expect(result.resolution.occurrences).toEqual([]);
+      expect(result.resolution.transitions).toContainEqual(
+        expect.objectContaining({ actionId: TALK, to: "completed" })
+      );
+    });
+
+    it("on: only an unattended process is due → no endings request, and no change or occurrence phase is skipped", async () => {
+      vi.stubEnv("DECISIONS_PHASE_SKIP", "on");
+      const context = makeContext({ kind: "settlement" });
+      context.trigger = {
+        triggers: [
+          { actionIds: [], processIds: ["PROC_lamp_1"], reason: "process_due" },
+        ],
+        actionIds: [],
+      };
+      context.processes = [
+        {
+          processId: "PROC_lamp_1",
+          itemId: "lamp_1",
+          itemName: "oil lamp",
+          placeId: "SCN_1",
+          holder: "scene:SCN_1",
+          untouchedSince: "1923-04-02T07:15:00",
+          untouchedMinutes: 120,
+          description: "burning low",
+        },
+      ];
+      script(
+        accept("characterChanges", BASE_ANSWERS.characterChanges),
+        accept("itemChanges", {
+          itemChanges: [
+            {
+              sourceActionId: "PROC_lamp_1",
+              itemId: "lamp_1",
+              operation: {
+                kind: "set",
+                description: "the oil is spent; the wick is out",
+              },
+            },
+          ],
+        }),
+        accept("sceneChanges", BASE_ANSWERS.sceneChanges),
+        accept("occurrences", {
+          occurrences: [
+            {
+              actionIds: ["PROC_lamp_1"],
+              content: "The lamp gutters and goes out.",
+              perceivers: [
+                { characterId: "npc_2", sight: "clear", hearing: "none" },
+              ],
+            },
+          ],
+        })
+      );
+
+      const result = await resolveTick(context, makeDeps());
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(phasesRequested()).toEqual([
+        "characterChanges",
+        "itemChanges",
+        "sceneChanges",
+        "occurrences",
+      ]);
+      expect(result.resolution.itemChanges[0].source).toEqual({
+        kind: "process",
+        processId: "PROC_lamp_1",
+      });
+      expect(result.resolution.occurrences[0].locationId).toBe("SCN_1");
+      const itemPrompt = JSON.stringify(requests()[1].messages);
+      expect(itemPrompt).toContain("unattendedProcessesDue");
+      expect(itemPrompt).toContain("Unattended Processes (due this minute.");
     });
 
     it("on: one outcome among the endings runs all five phases", async () => {
@@ -829,9 +905,11 @@ describe("resolveTick — the staged runner", () => {
           message: "the prose of SCN_1 still cites the lamp that left it",
         },
       ]);
+      // First pass: only the endings are requested; the three change phases
+      // and the occurrences are accepted empty. The rewind into itemChanges
+      // makes it and every phase after it unskippable.
       script(
         accept("endings", NO_CHANGE),
-        accept("occurrences", BASE_ANSWERS.occurrences),
         accept("itemChanges", BASE_ANSWERS.itemChanges),
         accept("sceneChanges", BASE_ANSWERS.sceneChanges),
         accept("occurrences", BASE_ANSWERS.occurrences)
@@ -845,7 +923,6 @@ describe("resolveTick — the staged runner", () => {
       expect(result.ok).toBe(true);
       expect(phasesRequested()).toEqual([
         "endings",
-        "occurrences",
         "itemChanges",
         "sceneChanges",
         "occurrences",
@@ -909,9 +986,11 @@ describe("resolveTick — the staged runner", () => {
       };
     }
 
-    it("on, with perceivers: a words-only minute settles with no model call at all", async () => {
+    it("on: a words-only minute settles with no model call and writes no row", async () => {
+      // Decisions decides the ending (pure_speech); with no outcome the change
+      // phases and the occurrences are accepted empty — the words were
+      // delivered by code when they were said.
       vi.stubEnv("DECISIONS_PHASE_SKIP", "on");
-      vi.stubEnv("DECISIONS_PERCEIVERS", "on");
       vi.stubEnv("OPENAI_API_KEY", "test-key");
       setDecisionsTransport(answerAll(0.02));
       try {
@@ -922,20 +1001,12 @@ describe("resolveTick — the staged runner", () => {
         expect(result.ok).toBe(true);
         if (!result.ok) return;
         expect(generateToolCalls).not.toHaveBeenCalled();
+        const judged = gate.mock.calls[0][0] as { ending: unknown[] };
+        expect(judged.ending).toEqual([{ actionId: TALK, outcome: null }]);
         expect(result.resolution.transitions).toContainEqual(
           expect.objectContaining({ actionId: TALK, to: "completed" })
         );
-        const row = result.resolution.occurrences[0];
-        expect(row.sourceActionIds).toEqual([TALK]);
-        expect(row.facts.some((f) => f.type === "utterance")).toBe(true);
-        // The speaker hears themself; the other person in the room, at the
-        // grade the stub gave (the last option, "full").
-        expect(row.perceivers).toEqual(
-          expect.arrayContaining([
-            { characterId: "npc_2", sight: "clear", hearing: "clear" },
-            { characterId: "npc_1", sight: "clear", hearing: "clear" },
-          ])
-        );
+        expect(result.resolution.occurrences).toEqual([]);
       } finally {
         setDecisionsTransport(null);
       }
@@ -953,7 +1024,6 @@ describe("resolveTick — the staged runner", () => {
               occurrences: [
                 {
                   actionIds: [LIVE],
-                  speech: false,
                   content: "The cabinet door gives way.",
                 },
               ],
@@ -1003,7 +1073,6 @@ describe("resolveTick — the staged runner", () => {
               occurrences: [
                 {
                   actionIds: [LIVE],
-                  speech: false,
                   content: "The cabinet door gives way.",
                 },
               ],
@@ -1043,15 +1112,14 @@ describe("resolveTick — the staged runner", () => {
         script(
           accept("endings", {
             endings: [{ actionId: TALK, mode: "pure_speech" }],
-          }),
-          accept("occurrences", TALK_ROW)
+          })
         );
         const result = await resolveTick(
           makeContext({ kind: "settlement", talk: true }),
           makeDeps()
         );
         expect(result.ok).toBe(true);
-        expect(phasesRequested()).toEqual(["endings", "occurrences"]);
+        expect(phasesRequested()).toEqual(["endings"]);
       } finally {
         setDecisionsTransport(null);
       }
@@ -1070,7 +1138,7 @@ describe("resolveTick — the staged runner", () => {
     });
   });
 
-  it("a physical ending without a speech:false row is refused in the occurrence phase, and by the gate", async () => {
+  it("an outcome ending no row cites is refused in the occurrence phase, and by the gate", async () => {
     const outcome = {
       endings: [
         { actionId: LIVE, mode: "outcome", outcome: "The cabinet gives." },
@@ -1080,7 +1148,6 @@ describe("resolveTick — the staged runner", () => {
       occurrences: [
         {
           actionIds: [LIVE],
-          speech: false,
           perceivers: [
             { characterId: "npc_2", sight: "clear", hearing: "clear" },
           ],
@@ -1114,7 +1181,9 @@ describe("resolveTick — the staged runner", () => {
     expect(rejection).toContain("REJECTED");
     expect(rejection).toContain("`submit_occurrences`");
     expect(rejection).toContain(`occurrence:${LIVE}`);
-    expect(rejection).toContain("no speech:false row cites it");
+    expect(rejection).toContain(
+      `"${LIVE}" was decided as an ending with an outcome, but no row cites it`
+    );
     // Had it slipped past the phase, the gate would have refused the same
     // draft: the phase check is a subset of the whole-resolution check.
     const slipped = assembleRawResolution({
@@ -1326,7 +1395,7 @@ describe("resolveTick — the staged runner", () => {
           "starts",
           { starts: first },
           accept("starts", {
-            starting: [{ actionId: "action_c2", resolvedDurationTicks: 2 }],
+            starting: [{ actionId: "action_c2", resolvedDurationSeconds: 120 }],
           })
         )
       );
@@ -1344,7 +1413,7 @@ describe("resolveTick — the staged runner", () => {
           expect.objectContaining({
             actionId: "action_c2",
             to: "active",
-            resolvedDurationTicks: 2,
+            durationSeconds: 120,
           }),
         ])
       );
@@ -1356,27 +1425,34 @@ describe("resolveTick — the staged runner", () => {
       expect(rejection).toContain(
         "## Still owed — send ONLY these (1 entries)"
       );
-      expect(rejection).toContain('"proposedDurationTicks": 2');
-      expect(rejection).toContain("the command proposed 2 tick(s)");
+      expect(rejection).toContain('"proposedDurationSeconds": 120');
+      expect(rejection).toContain("the actor proposed 120 s");
       expect(rejection).not.toContain("Use `[]`");
     });
 
+    // Two outcomes this minute: the talking action did something besides its
+    // words (its words were code's to deliver when said), so each owes one
+    // content row.
+    const TWO_OUTCOMES = {
+      endings: [
+        { actionId: LIVE, mode: "outcome", outcome: "the door gives" },
+        { actionId: TALK, mode: "outcome", outcome: "he raps the table" },
+      ],
+    };
+    const TALK_FACT = {
+      actionIds: [TALK],
+      targetIds: ["npc_1"],
+      perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
+      content: "Hollins raps his knuckles on the table.",
+    };
+
     it("occurrences: refuses a degenerate resend while retaining both valid rows for the next repair", async () => {
       // Tick 7 of the measured run: told one fact row was missing, the model
-      // answered with two rows whose content was "placeholder". Here the
-      // kept speech row wins over its placeholder twin, and the fact row
-      // the correction asked for is appended.
-      const speech = {
-        actionIds: [TALK],
-        speech: true,
-        targetIds: ["npc_1"],
-        perceivers: [
-          { characterId: "npc_1", sight: "clear", hearing: "clear" },
-        ],
-      };
+      // answered with a placeholder twin of a kept row beside the real one.
+      // Here the kept row wins over its placeholder twin, and the fact row the
+      // correction asked for is appended.
       const fact = {
         actionIds: [LIVE],
-        speech: false,
         perceivers: [
           { characterId: "npc_1", sight: "clear", hearing: "clear" },
         ],
@@ -1386,16 +1462,11 @@ describe("resolveTick — the staged runner", () => {
         ...retrying(
           "occurrences",
           {
-            endings: {
-              endings: [
-                { actionId: LIVE, mode: "outcome", outcome: "the door gives" },
-                { actionId: TALK, mode: "pure_speech" },
-              ],
-            },
-            occurrences: { occurrences: [speech] },
+            endings: TWO_OUTCOMES,
+            occurrences: { occurrences: [TALK_FACT] },
           },
           accept("occurrences", {
-            occurrences: [{ ...speech, content: "placeholder" }, fact],
+            occurrences: [{ ...TALK_FACT, content: "placeholder" }, fact],
           }),
           accept("occurrences", { occurrences: [] })
         )
@@ -1412,27 +1483,30 @@ describe("resolveTick — the staged runner", () => {
       expect(result.resolution.occurrences).toHaveLength(2);
       expect(rows).not.toContain("placeholder");
       expect(rows).toContain("splinters around the lock");
+      expect(rows).toContain("raps his knuckles");
+      // The phase's conversation accumulates, so the first rejection is the
+      // first tool turn of the last request.
+      const toolTurns = requests()[6].messages.filter((m) => m.role === "tool");
+      expect(toolTurns).toHaveLength(2);
+      const firstTurn = toolTurns[0];
+      const first =
+        firstTurn.role === "tool" ? String(firstTurn.results[0].content) : "";
+      expect(first).toContain("## Kept by code (1 rows)");
+      expect(first).toContain(
+        `## Still owed — send ONLY these (1 obligations)\n[\n {\n  "actionId": "${LIVE}"\n }\n]`
+      );
       const rejection = lastToolResults(requests()[6])[0].content;
       expect(rejection).toContain("## Kept by code (2 rows)");
       expect(rejection).toContain(
-        "## Still owed — send ONLY these (0 coverage pairs"
+        "## Still owed — send ONLY these (0 obligations"
       );
       expect(rejection).toContain("unfinished placeholder");
       expect(generateToolCalls).toHaveBeenCalledTimes(7);
     });
 
     it("keeps retained rows visible after a malformed repair envelope", async () => {
-      const speech = {
-        actionIds: [TALK],
-        speech: true,
-        targetIds: ["npc_1"],
-        perceivers: [
-          { characterId: "npc_1", sight: "clear", hearing: "clear" },
-        ],
-      };
       const fact = {
         actionIds: [LIVE],
-        speech: false,
         perceivers: [
           { characterId: "npc_1", sight: "clear", hearing: "clear" },
         ],
@@ -1442,17 +1516,8 @@ describe("resolveTick — the staged runner", () => {
         ...retrying(
           "occurrences",
           {
-            endings: {
-              endings: [
-                {
-                  actionId: LIVE,
-                  mode: "outcome",
-                  outcome: "The cabinet opens.",
-                },
-                { actionId: TALK, mode: "pure_speech" },
-              ],
-            },
-            occurrences: { occurrences: [speech] },
+            endings: TWO_OUTCOMES,
+            occurrences: { occurrences: [TALK_FACT] },
           },
           accept("occurrences", { occurrences: null }),
           accept("occurrences", { occurrences: [fact] })
@@ -1465,45 +1530,50 @@ describe("resolveTick — the staged runner", () => {
       expect(result.ok).toBe(true);
       const rejection = lastToolResults(requests()[6])[0].content;
       expect(rejection).toContain("Kept by code (1 rows)");
-      expect(rejection).toContain("1 coverage pairs");
+      expect(rejection).toContain(
+        `## Still owed — send ONLY these (1 obligations)\n[\n {\n  "actionId": "${LIVE}"\n }\n]`
+      );
       if (result.ok) expect(result.resolution.occurrences).toHaveLength(2);
     });
 
-    it("occurrences: an empty array is refused with every owed pair, and the whole checklist is in the instruction", async () => {
-      const speech = {
-        actionIds: [TALK],
-        speech: true,
-        targetIds: ["npc_1"],
+    it("occurrences: an empty array is refused with every outcome still owed, and the whole checklist is in the instruction", async () => {
+      const fact = {
+        actionIds: [LIVE],
         perceivers: [
           { characterId: "npc_1", sight: "clear", hearing: "clear" },
         ],
+        content: "The cabinet opens.",
       };
       script(
         ...retrying(
           "occurrences",
           {
-            endings: { endings: [{ actionId: TALK, mode: "pure_speech" }] },
+            endings: TWO_OUTCOMES,
             occurrences: { occurrences: [] },
           },
-          accept("occurrences", { occurrences: [speech] })
+          accept("occurrences", { occurrences: [fact, TALK_FACT] })
         )
       );
 
       const result = await resolveTick(
-        makeContext({ kind: "settlement", talk: true }),
+        makeContext({ kind: "settlement", ending: true, talk: true }),
         makeDeps()
       );
 
       expect(result.ok).toBe(true);
+      const owedList = `[\n {\n  "actionId": "${LIVE}"\n },\n {\n  "actionId": "${TALK}"\n }\n]`;
       const instruction = instructionOf(requests()[4]);
       expect(instruction).toContain(
-        "## Required occurrence coverage (1 obligations)"
+        `## Required occurrence coverage (2 obligations)\n${owedList}`
       );
       expect(instruction).toContain("An empty array is invalid.");
       expect(instruction).not.toContain("Nothing perceptible happened is `[]`");
       const rejection = lastToolResults(requests()[5])[0].content;
       expect(rejection).toContain("## Kept by code (0 rows)");
-      expect(rejection).toContain(`"actionId": "${TALK}",\n  "speech": true`);
+      expect(rejection).toContain(
+        `## Still owed — send ONLY these (2 obligations)\n${owedList}`
+      );
+      expect(rejection).not.toContain('"speech"');
     });
   });
 
@@ -2062,8 +2132,8 @@ describe("renderContext addressing", () => {
         id: "action_c0",
         status: "active",
         command: { ...cmd, commandId: "c0" },
-        progressMinutes: 2,
-        resolvedDurationTicks: 3,
+        progressSeconds: 120,
+        durationSeconds: 180,
       } as EngineResolutionContext["actions"]["activeActions"][number],
     ];
 
@@ -2089,8 +2159,8 @@ describe("renderContext addressing", () => {
         id: "action_c0",
         status: "active",
         command: { ...cmd, commandId: "c0" },
-        progressMinutes: 10,
-        resolvedDurationTicks: 10,
+        progressSeconds: 600,
+        durationSeconds: 600,
         check: {
           skillId: "Repair & Engineering",
           requiredLevel: "regular",

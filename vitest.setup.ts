@@ -12,6 +12,11 @@ for (const key of [
   "DECISIONS_PERCEIVERS",
   "DECISIONS_WAKE_GATE",
   "DECISIONS_NOTICING",
+  // On by default in a run; every touched action would ask Decisions.
+  "DECISIONS_PREMISE",
+  // On by default in a run (it is the only writer of spots), but every
+  // ended action would make a live model call from a test.
+  "SPOT_JUDGEMENT",
 ]) {
   process.env[key] = "off";
 }

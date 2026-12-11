@@ -1,8 +1,8 @@
 // src/simulation/types.ts
 
-import type { PlayerState } from "../player/playerState.js";
 import type { BoardLink } from "../player/playerBoard.js";
 import type { MentionLabel } from "../player/playerCommands.js";
+import type { PlayerState } from "../player/playerState.js";
 
 export type SimulationEventType =
   | "action_executed"
@@ -87,6 +87,14 @@ export interface SimulationStatus {
   ticksExecuted: number;
   stopReason?: StopReason;
   weather?: string;
+  /** While running: the instant the next step runs the world to. With
+   *  `speed`, lets a viewer move the clock between steps. */
+  nextEventAt?: string;
+  /** The player's speed (game minutes per real minute), when the speed
+   *  clock is on. */
+  speed?: number;
+  /** The world is running the player's act through, back to back. */
+  followingThrough?: boolean;
 }
 
 export interface SimulationRuntimeRecord {
@@ -123,10 +131,14 @@ export const SIMULATION_EVENT_TYPES: readonly SimulationEventType[] = [
 ] as const;
 
 /** Why the runner is paused. `player`: it is waiting on the player's answer,
- *  and resumes by itself once they give it. `manual`: someone pressed pause
- *  (or the session was loaded paused) — answering the player does not resume
- *  it. `dead`: the player's character died. */
-export type PauseReason = "player" | "manual" | "dead";
+ *  and resumes by itself once they give it. `manual`: someone pressed pause,
+ *  the session was loaded paused, or the play page's speed clock is at 0
+ *  with nothing to follow through — answering the player does not resume
+ *  it. `dead`: the player's character died. `reaction`: a follow-through
+ *  stopped because something aimed at the player landed (the speed is set
+ *  to 0); it stays paused like `manual` until the player acts or sets a
+ *  speed. */
+export type PauseReason = "player" | "manual" | "dead" | "reaction";
 
 export type PublicPlayerState = Omit<
   PlayerState,
@@ -155,8 +167,8 @@ export interface PlayerView {
   alive: boolean;
   currentAction: {
     description: string;
-    progressMinutes: number;
-    resolvedDurationTicks?: number;
+    progressSeconds: number;
+    durationSeconds?: number;
   } | null;
   /** The player's whole stream, oldest first — every paragraph, compaction
    *  notwithstanding (compaction shortens only the prompt's view). */
@@ -167,6 +179,11 @@ export interface PlayerView {
   }>;
   paused: boolean;
   awaitingReaction: boolean;
+  /** Speed clock: the world is running its ticks back to back after the
+   *  player acted, until something aimed at them lands (it then stops, speed
+   *  0) or the response window passes with nothing (it then goes back to the
+   *  player's speed). */
+  followingThrough: boolean;
   options: PlayerOptions;
   learnedLanguages: string[];
   skillValues: Record<string, number>;

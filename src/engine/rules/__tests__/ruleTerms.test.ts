@@ -15,6 +15,8 @@ import {
   STATED_ROUTE_RULE,
   SURROUNDINGS_MEANING,
   TALK_DURATION_RULE,
+  UNATTENDED_PROCESS_MEANING,
+  UNATTENDED_PROCESS_RULE,
 } from "../ruleTerms.js";
 
 const doc = (name: string): string =>
@@ -66,5 +68,17 @@ describe("rule documents use the defined words", () => {
   it("both settlement documents say an ending action is written as finished", () => {
     expect(adjudication).toContain(ENDED_ACTION_RULE);
     expect(doc("occurrences-and-dialogue.md")).toContain(ENDED_ACTION_RULE);
+  });
+
+  it("every settlement document that can write a process's result states the process rule", () => {
+    for (const name of [
+      "item-changes.md",
+      "scene-changes.md",
+      "character-changes.md",
+      "occurrences-and-dialogue.md",
+    ]) {
+      expect(doc(name)).toContain(UNATTENDED_PROCESS_MEANING);
+      expect(doc(name)).toContain(UNATTENDED_PROCESS_RULE);
+    }
   });
 });

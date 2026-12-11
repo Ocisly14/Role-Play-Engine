@@ -3,9 +3,9 @@ id: repair_engineering
 title: "Repair & Engineering"
 description: "Diagnose, repair, improvise, and operate technical or mechanical equipment."
 durationGuidance:
-  default: 15
-  range: "3-60"
-  notes: "swap a fuse or make a quick adjustment 3-10 min; trace a fault or replace a part 15-30 min; rewire a system or rebuild an assembly 45-60 min"
+  default: 900
+  range: "30-3600"
+  notes: "swap a fuse or make a quick adjustment 30 s-10 min; trace a fault or replace a part 15-30 min; rewire a system or rebuild an assembly 45-60 min"
 ---
 
 # Repair & Engineering guidance

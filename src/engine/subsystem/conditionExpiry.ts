@@ -21,6 +21,15 @@ function isExpired(expiresAt: string | undefined, now: string): boolean {
   return expiresAt <= now;
 }
 
+/** The earliest expiry among these, or null when none expires. */
+function earliestExpiry(times: Array<string | undefined>): string | null {
+  let best: string | null = null;
+  for (const t of times) {
+    if (t && (best === null || t < best)) best = t;
+  }
+  return best;
+}
+
 // ─── Character variant ─────────────────────────────────────────────────────
 
 export const characterConditionExpirySubsystem: AnchorSubsystem = {
@@ -38,6 +47,12 @@ export const characterConditionExpirySubsystem: AnchorSubsystem = {
 
   initialState(_anchorId: string, _ctx: FeatureReadContext): StateChange[] {
     return [];
+  },
+
+  nextChangeAt(anchorId: string, ctx: FeatureReadContext): string | null {
+    const conditions = (ctx.getCharacter(anchorId)?.status?.conditions ??
+      []) as CharacterCondition[];
+    return earliestExpiry(conditions.map((c) => c.expiresAt));
   },
 
   onTick(anchorId: string, ctx: FeatureReadContext): StateChange[] {
@@ -81,6 +96,14 @@ export const sceneConditionExpirySubsystem: AnchorSubsystem = {
 
   initialState(_anchorId: string, _ctx: FeatureReadContext): StateChange[] {
     return [];
+  },
+
+  nextChangeAt(anchorId: string, ctx: FeatureReadContext): string | null {
+    return earliestExpiry(
+      (ctx.getSceneConditions(anchorId) as SceneCondition[]).map(
+        (c) => (c as { expiresAt?: string }).expiresAt
+      )
+    );
   },
 
   onTick(anchorId: string, ctx: FeatureReadContext): StateChange[] {

@@ -43,7 +43,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "警探：档案室里少了一份卷宗",
-        ticks: 4,
+        minutes: 4,
         scene: "档案室",
         actors: [
           {
@@ -58,7 +58,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探：林子里的痕迹",
-        ticks: 6,
+        minutes: 6,
         scene: "森林深处",
         actors: [
           {
@@ -73,7 +73,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "腐败警察：他想知道那晚谁签的字",
-        ticks: 4,
+        minutes: 4,
         scene: "法医工作室",
         actors: [
           {
@@ -98,7 +98,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "市长：让律师改口",
-        ticks: 5,
+        minutes: 5,
         scene: "私人书房",
         actors: [
           {
@@ -117,7 +117,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "混混：欠钱的当面撞上债主",
-        ticks: 5,
+        minutes: 5,
         scene: "地下赌场",
         actors: [
           {
@@ -136,7 +136,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店店主：她不擅长这个",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -164,7 +164,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "毒贩：教堂里那扇门后面",
-        ticks: 6,
+        minutes: 6,
         scene: "教堂主殿",
         actors: [
           {
@@ -179,7 +179,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "混混：书房里那个带锁的抽屉",
-        ticks: 6,
+        minutes: 6,
         scene: "私人书房",
         actors: [
           {
@@ -195,7 +195,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "打手：展柜里的那只金表",
-        ticks: 5,
+        minutes: 5,
         scene: "怀特的钟表店",
         actors: [
           {
@@ -220,7 +220,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "打手：把人从赌桌边拖出去",
-        ticks: 4,
+        minutes: 4,
         scene: "地下赌场",
         actors: [
           {
@@ -239,7 +239,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "猎人：他先动的手",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Johnny",
@@ -254,7 +254,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "警探：他要跑",
-        ticks: 4,
+        minutes: 4,
         scene: "警察局前",
         actors: [
           {
@@ -283,7 +283,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "猎人：林子里有东西在动",
-        ticks: 5,
+        minutes: 5,
         scene: "森林深处",
         actors: [
           {
@@ -298,7 +298,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "警探：他掏出了枪",
-        ticks: 4,
+        minutes: 4,
         scene: "警察局前",
         actors: [
           {
@@ -314,7 +314,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店店主：柜台底下那把枪",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -343,7 +343,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "警探：钟楼上的东西",
-        ticks: 6,
+        minutes: 6,
         scene: "钟楼",
         actors: [
           {
@@ -358,7 +358,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "混混：楼要塌了",
-        ticks: 5,
+        minutes: 5,
         scene: "坍塌小楼",
         actors: [
           {
@@ -377,7 +377,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务：他跳下了月台",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -401,7 +401,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "侦探：病房里的人在失血",
-        ticks: 5,
+        minutes: 5,
         scene: "病房",
         actors: [
           {
@@ -422,7 +422,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "院长：停尸间里的人睁开了眼",
-        ticks: 5,
+        minutes: 5,
         scene: "停尸间",
         actors: [
           {
@@ -443,7 +443,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "律师：大厅里有人倒下了",
-        ticks: 4,
+        minutes: 4,
         scene: "医院大厅",
         actors: [
           {
@@ -472,7 +472,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "钟表匠：这只表是假的还是真的",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Marks White",
@@ -487,7 +487,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "律师：账目对不上",
-        ticks: 5,
+        minutes: 5,
         scene: "医院大厅",
         actors: [
           {
@@ -502,7 +502,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "占星师：这本书值不值那个价",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Solomon",
@@ -526,7 +526,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "院长：容器里的东西不该长成这样",
-        ticks: 5,
+        minutes: 5,
         scene: "实验室",
         actors: [
           {
@@ -542,7 +542,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "腐败警察：少掉的那格药",
-        ticks: 4,
+        minutes: 4,
         scene: "药品管理室",
         actors: [
           {
@@ -557,7 +557,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探：她不是学这个的",
-        ticks: 5,
+        minutes: 5,
         scene: "实验室",
         actors: [
           {
@@ -582,7 +582,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "钟表匠：刻在表壳内侧的符号",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Marks White",
@@ -597,7 +597,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "占星师：门后面那张网",
-        ticks: 6,
+        minutes: 6,
         scene: "暗门·蛛网",
         actors: [
           {
@@ -613,7 +613,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "市长：他知道这是什么，但他不能说",
-        ticks: 5,
+        minutes: 5,
         scene: "教堂主殿",
         actors: [
           {
@@ -642,7 +642,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "老站务：小屋里的灯全灭了",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -656,7 +656,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "打手：酿酒设备停了",
-        ticks: 6,
+        minutes: 6,
         scene: "酒厂厂区",
         actors: [
           {
@@ -671,7 +671,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "钟表匠：这不是钟",
-        ticks: 5,
+        minutes: 5,
         scene: "五金店",
         actors: [
           {
@@ -696,7 +696,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "腐败警察：把车开走",
-        ticks: 5,
+        minutes: 5,
         scene: "警察局前",
         actors: [
           {
@@ -711,7 +711,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "警探：追那辆车",
-        ticks: 6,
+        minutes: 6,
         scene: "警察局前",
         actors: [
           {
@@ -727,7 +727,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "毒贩：她从没开过这种车",
-        ticks: 5,
+        minutes: 5,
         scene: "星辰大道北端",
         actors: [
           {
@@ -752,7 +752,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "猎人：天黑前得走出去",
-        ticks: 7,
+        minutes: 7,
         scene: "森林深处",
         actors: [
           {
@@ -767,7 +767,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探：伐木场后面那条路",
-        ticks: 6,
+        minutes: 6,
         scene: "伐木场废墟",
         actors: [
           {
@@ -782,7 +782,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "警探：他在林子里没方向",
-        ticks: 6,
+        minutes: 6,
         scene: "森林深处",
         actors: [
           {
@@ -807,7 +807,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "占星师：这几行不是英文",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Solomon",
@@ -821,7 +821,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探：她只认得几个词",
-        ticks: 5,
+        minutes: 5,
         scene: "占卜馆",
         actors: [
           {
@@ -840,7 +840,7 @@ export const SKILL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "市长：文件上的措辞",
-        ticks: 4,
+        minutes: 4,
         actors: [
           {
             npc: "Patrizio von Samsa",

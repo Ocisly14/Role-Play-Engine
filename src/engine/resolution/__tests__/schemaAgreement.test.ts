@@ -89,7 +89,7 @@ const sorted = (keys: ReadonlyArray<string>): string[] => [...keys].sort();
 
 const START = fields<RawActionStart>()(
   "actionId",
-  "resolvedDurationTicks",
+  "resolvedDurationSeconds",
   "check",
   "opposedBy",
   "movement"
@@ -99,7 +99,6 @@ const START = fields<RawActionStart>()(
 const END = fields<RawActionEnd>()("actionId", "outcome");
 const OCCURRENCE = fields<RawOccurrence>()(
   "actionIds",
-  "speech",
   "targetIds",
   "perceivers",
   "sanityChecks",
@@ -138,7 +137,12 @@ const PURE_SPEECH_DECISION = fields<PureSpeechDecision>()("actionId", "mode");
 
 // Adding a field to any of these interfaces stops the build here, by name.
 const _covers: [
-  Covers<RawActionStart, (typeof START)[number]>,
+  // resolvedDurationSeconds is written by code (the Decisions fast path)
+  // only, and is deliberately absent from the model's schema.
+  Covers<
+    Omit<RawActionStart, "resolvedDurationSeconds">,
+    (typeof START)[number]
+  >,
   Covers<RawActionEnd, (typeof END)[number]>,
   Covers<RawOccurrence, (typeof OCCURRENCE)[number]>,
   Covers<RawPerceiver, (typeof PERCEIVER)[number]>,
@@ -293,25 +297,21 @@ describe("what the schema marks required", () => {
     // carries nothing the model has to close.
     expect(outcomeBranch.properties.occurrence).toBeUndefined();
     expect(outcomeBranch.required).toEqual(["mode", "actionId", "outcome"]);
-    // `content` is conditionally required (speech false), so it stays out of
-    // `required` and the condition lives in its description and the validator.
+    // Every row is an objective fact: `content` is always required. Spoken
+    // words are delivered by code and have no row here.
     expect(submit.properties.occurrences.items?.required).toEqual([
       "actionIds",
-      "speech",
       "perceivers",
+      "content",
     ]);
-    const content = submit.properties.occurrences.items?.properties.content as
-      | { description?: string }
-      | undefined;
-    expect(content?.description).toContain("REQUIRED when speech is false");
   });
 
   it("requires duration for non-travel and forbids it on travel", () => {
     const [timed, travel] = submit.properties.starting.items?.anyOf ?? [];
-    expect(timed.required).toEqual(["actionId", "resolvedDurationTicks"]);
+    expect(timed.required).toEqual(["actionId", "resolvedDurationSeconds"]);
     expect(timed.properties.movement).toBeUndefined();
     expect(travel.required).toEqual(["actionId", "movement"]);
-    expect(travel.properties.resolvedDurationTicks).toBeUndefined();
+    expect(travel.properties.resolvedDurationSeconds).toBeUndefined();
   });
 
   it("makes outcome a paragraph, not a verdict", () => {
@@ -327,13 +327,10 @@ describe("what the schema marks required", () => {
     expect(pureSpeechBranch.properties.outcome).toBeUndefined();
   });
 
-  it("says what a speech row is and what it waives", () => {
-    const speech = submit.properties.occurrences.items?.properties.speech as
-      | { type?: string; description?: string }
-      | undefined;
-    expect(speech?.type).toBe("boolean");
-    expect(speech?.description).toContain('`mode: "pure_speech"`');
-    expect(speech?.description).toContain("TWO rows");
+  it("has no speech row: words are code's to deliver", () => {
+    expect(
+      submit.properties.occurrences.items?.properties.speech
+    ).toBeUndefined();
   });
 });
 
@@ -399,7 +396,7 @@ describe("the trigger worklist answers what the Engine would otherwise infer", (
       issuedSceneId: "SCN_1",
       description: "I pretend to browse.",
       objectRefs: [],
-      proposedDurationTicks: 2,
+      proposedDurationSeconds: 120,
       ...(declaredSkillId ? { declaredSkillId } : {}),
       ...(utterance ? { utterance } : {}),
     });
@@ -412,7 +409,7 @@ describe("the trigger worklist answers what the Engine would otherwise infer", (
       tick: {
         tickId: "t",
         tickStartTime: "1923-04-02T09:15:00",
-        durationMinutes: 1,
+        durationSeconds: 60,
       },
       rules: {
         resolutionGuide: "",
@@ -448,7 +445,6 @@ describe("the trigger worklist answers what the Engine would otherwise infer", (
     ]);
     // The words are not said yet: the id is flagged, and not as ending.
     expect(worklist.startingWithUtterance).toEqual(["action_spoken"]);
-    expect(worklist.endingWithUtterance).toEqual([]);
   });
 });
 
@@ -649,20 +645,24 @@ describe("the Engine phase schemas and provider limits", () => {
     const optionalsByPhase = RESOLUTION_PHASES.map((phase) =>
       optionalCount(PHASE_TOOLS[phase].inputSchema)
     );
-    expect(optionalsByPhase).toEqual([7, 0, 0, 9, 5, 4]);
+    expect(optionalsByPhase).toEqual([7, 0, 0, 9, 5, 3]);
     expect(
       RESOLUTION_PHASES.map((phase) =>
         branchCount(PHASE_TOOLS[phase].inputSchema)
       )
-    ).toEqual([2, 3, 7, 5, 7, 0]);
+    ).toEqual([2, 3, 6, 5, 7, 0]);
+    // characterChanges went 7 → 6 when `spot` left it for the spot
+    // judgement (2026-11-23): the op narrows the union, so a smaller grammar.
     // itemChanges went 4 → 5 branches with the setting change's `place` op
     // (2026-11-18); its placement/container ride as REQUIRED fields on
     // create/move/place. `quantity` (create, set) took its optionals 7 → 9.
     // Probed strict-accepted on DeepSeek (deepseek-v4-flash); not on Anthropic.
     // The five reused lists still add up to the 23 optionals the two-tool
     // partition carried (6 in the action half, 17 in the effect half); the
-    // endings decision adds none. Same six lists, cut differently.
-    expect(optionalsByPhase.reduce((a, b) => a + b, 0)).toBe(25);
+    // endings decision adds none. Same six lists, cut differently. The
+    // occurrence row went 4 → 3 when its `speech` flag left (2026-12-02):
+    // code delivers words, and `content` became required.
+    expect(optionalsByPhase.reduce((a, b) => a + b, 0)).toBe(24);
   });
 
   it("gives each list to exactly one phase tool", () => {

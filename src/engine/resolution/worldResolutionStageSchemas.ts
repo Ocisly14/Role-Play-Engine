@@ -128,9 +128,11 @@ export const PHASE_FIELDS: Record<ResolutionPhase, string> = {
  * One decision about one ending action.
  *
  * This intermediate contract requires a decision for every ending id.
- * outcome accounts for a new objective result; pure_speech is delivered by
- * its speech occurrence; no_change closes the lifecycle without new prose,
- * deltas or events. Assembly preserves no_change as an explicit null outcome.
+ * outcome accounts for a new objective result; pure_speech is an action
+ * whose whole result was its words, which code delivered when they were said;
+ * no_change closes the lifecycle without new prose, deltas or events.
+ * Assembly turns pure_speech and no_change alike into an explicit null
+ * outcome.
  */
 export type EndingDecision =
   | { actionId: string; mode: "outcome"; outcome: string }
@@ -225,7 +227,7 @@ const PHASE_DESCRIPTIONS: Record<ResolutionPhase, string> = {
   sceneChanges:
     "Phase 4 of 5 of the SETTLEMENT — SCENE CHANGES. What this tick's actions do to places and to the passages between them — one row per change, each sourced to the action that caused it. This is also where a place's prose is brought back into agreement with the items that left it or ceased to exist.",
   occurrences:
-    "Phase 5 of 5 of the SETTLEMENT — OCCURRENCES. Every objective thing that happened this tick that somebody could perceive, one flat row and one paragraph each, tied by `actionIds` to the actions it is the trace of. Every outcome decision needs a speech:false row, and every pure-speech decision needs a speech:true row. A no_change decision must not source a row: elapsed observation or waiting creates no new event. Route actual events when they happen, citing their own source actions.",
+    "Phase 5 of 5 of the SETTLEMENT — OCCURRENCES. Every objective thing that happened this tick that somebody could perceive, one flat row and one paragraph each, tied by `actionIds` to the actions it is the trace of. Every outcome decision needs a row. A pure_speech or no_change decision must not source a row: the words were delivered by code when they were said, and elapsed observation or waiting creates no new event. Spoken words are never a row here. Route actual events when they happen, citing their own source actions.",
 };
 
 /** The array schema each tool wraps. Five are the very objects the terminal

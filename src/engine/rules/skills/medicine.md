@@ -3,9 +3,9 @@ id: medicine
 title: "Medicine"
 description: "Provide first aid, and diagnose or treat injury and illness."
 durationGuidance:
-  default: 10
-  range: "1-60"
-  notes: "pressure on a wound or a bandage 1-5 min; stabilizing severe bleeding or reaching a proper diagnosis 15-30 min; surgery or prolonged treatment 45-60 min"
+  default: 600
+  range: "30-3600"
+  notes: "pressure on a wound 30 s-1 min; a bandage 1-5 min; stabilizing severe bleeding or reaching a proper diagnosis 15-30 min; surgery or prolonged treatment 45-60 min"
 ---
 
 # Medicine guidance

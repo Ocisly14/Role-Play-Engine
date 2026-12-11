@@ -18,7 +18,7 @@ engine 处理的「操作」分四层，彼此不共享枚举：**演员发出�
 |---|---|---|
 | `description` | ✓ | 一两句第一人称的意图描述——只写「我尝试做什么、怎么做」，不写结果 |
 | `objectRefs[]` | ✓ | `{id, role?}`。`role` ∈ `target` / `tool` / `destination` / `recipient`。**不带 `kind`**：id 本身说明它是人、物还是地方，边界自己推导 |
-| `proposedDurationTicks` | ✓ | 演员愿意投入的分钟数，仅供参考；权威时长由 Engine 定 |
+| `proposedDurationSeconds` | ✓ | 演员自己估计的秒数（5 秒到 7 天），仅供参考；权威时长由 Engine 定。玩家没填、`say` 命令都不带 |
 | `skillId` | | 枚举自 `SKILL_CATALOG`（17 个能力域）。不填是一个真实选择：不填 = 不吃训练加成 |
 | `language` | | 仅当 `skillId === "Languages"` 时有意义 |
 | `utterance` | | 逐字说出的话；沉默时省略 |
@@ -40,7 +40,7 @@ engine 处理的「操作」分四层，彼此不共享枚举：**演员发出�
 | reason | 何时产生 |
 |---|---|
 | `new_action` | 本 tick 收到了新命令 |
-| `duration_reached` | 动作跑满了 `resolvedDurationTicks`，或移动腿已到达 |
+| `duration_reached` | 动作跑满了 `resolvedDurationSeconds`，或移动腿已到达 |
 | `replacement` | 新命令带 `replacesActionId`，且旧动作仍 active/queued。worklist 把旧动作列进 `ending` 和 `replaced`：它在本分钟被截断，Engine 只结算已做到的部分，代码按时长未满记为 interrupted |
 | `interrupted` | 路线被堵、演员死亡等挂起的中断 |
 
@@ -97,7 +97,7 @@ engine 处理的「操作」分四层，彼此不共享枚举：**演员发出�
 
 | 字段 | 说明 |
 |---|---|
-| `resolvedDurationTicks` | 权威时长；演员的估计只是建议 |
+| `resolvedDurationSeconds` | 权威时长（秒，5 秒到 7 天；say 写 null）；演员的估计只是建议 |
 | `timingReason` | 为什么是这个时长 |
 | `check` | `{requiredLevel: regular\|hard\|extreme, basis}` —— **在任何骰子存在之前**定下的难度，写一次即不可改 |
 | `opposedBy[]` | `{characterId, skillId}`，主动抵抗；两边由代码掷骰比等级，平手防守方赢 |
@@ -110,7 +110,7 @@ engine 处理的「操作」分四层，彼此不共享枚举：**演员发出�
 | `outcome` | `success` / `partial` / `failure` / `blocked`。**只有在动作没有 check 时必填**；有 check 时成败已由掷骰决定，此字段会被拒绝 |
 | `reason` | 客观发生了什么 |
 | `occurrence` | 必带，就地内联（不跨数组引用），source 即本动作 |
-| `resolvedDurationTicks` / `timingReason` | 事后修订的时长估计 |
+| `resolvedDurationSeconds` / `timingReason` | 事后修订的时长估计 |
 
 > 既不在 `starting` 也不在 `ending` 里的动作＝仍在继续。沉默已经表示「继续跑」。
 

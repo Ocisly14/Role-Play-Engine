@@ -6,7 +6,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildActionCommand } from "../commandBuilder.js";
 import {
-  MAX_PROPOSED_DURATION_TICKS,
+  MAX_PROPOSED_DURATION_SECONDS,
+  MIN_PROPOSED_DURATION_SECONDS,
   validateActArgs,
 } from "../commandValidator.js";
 import { resolveSkillValue, successLevelFor } from "../skillRollService.js";
@@ -32,12 +33,44 @@ function args(overrides: Record<string, unknown> = {}) {
   return {
     description: "I try to pick the lock with my picks.",
     objectRefs: [{ kind: "item", id: "cabinet_lock" }],
-    proposedDurationTicks: 3,
+    proposedDurationSeconds: 180,
     ...overrides,
   };
 }
 
 describe("validateActArgs", () => {
+  it("carries say only as a boolean, only with words, and with no skill but Languages", () => {
+    const said = validateActArgs(args({ utterance: "喂。", say: true }), world);
+    expect(said.ok && said.args.say).toBe(true);
+    expect(
+      validateActArgs(args({ say: "yes", utterance: "喂。" }), world)
+    ).toMatchObject({
+      ok: false,
+      code: "invalid_say",
+    });
+    expect(validateActArgs(args({ say: true }), world)).toMatchObject({
+      ok: false,
+      code: "invalid_say",
+    });
+    expect(
+      validateActArgs(
+        args({ say: true, utterance: "喂。", skillId: "Stealth & Security" }),
+        world
+      )
+    ).toMatchObject({ ok: false, code: "invalid_say" });
+    expect(
+      validateActArgs(
+        args({
+          say: true,
+          utterance: "Bonsoir.",
+          skillId: "Languages",
+          language: "French",
+        }),
+        world
+      ).ok
+    ).toBe(true);
+  });
+
   it("accepts a well-formed command and normalizes strings", () => {
     const result = validateActArgs(
       args({ description: "  padded  ", utterance: "hello" }),
@@ -169,22 +202,38 @@ describe("validateActArgs", () => {
   it.each([
     ["zero", 0],
     ["negative", -3],
-    ["fractional", 1.5],
-    ["above cap", MAX_PROPOSED_DURATION_TICKS + 1],
-    ["missing", undefined],
-    ["string", "3"],
-  ])("rejects %s proposedDurationTicks", (_label, proposedDurationTicks) => {
-    const result = validateActArgs(args({ proposedDurationTicks }), world);
-    expect(result).toMatchObject({ ok: false, code: "invalid_duration" });
+    ["fractional", 7.5],
+    ["below the five-second floor", 4],
+    ["above cap", MAX_PROPOSED_DURATION_SECONDS + 1],
+    ["string", "30"],
+  ])(
+    "rejects %s proposedDurationSeconds",
+    (_label, proposedDurationSeconds) => {
+      const result = validateActArgs(args({ proposedDurationSeconds }), world);
+      expect(result).toMatchObject({ ok: false, code: "invalid_duration" });
+    }
+  );
+
+  it("accepts no estimate, and puts none on the command", () => {
+    const result = validateActArgs(
+      args({ proposedDurationSeconds: undefined }),
+      world
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok)
+      expect(result.args).not.toHaveProperty("proposedDurationSeconds");
   });
 
   it("accepts the duration boundaries", () => {
-    expect(validateActArgs(args({ proposedDurationTicks: 1 }), world).ok).toBe(
-      true
-    );
     expect(
       validateActArgs(
-        args({ proposedDurationTicks: MAX_PROPOSED_DURATION_TICKS }),
+        args({ proposedDurationSeconds: MIN_PROPOSED_DURATION_SECONDS }),
+        world
+      ).ok
+    ).toBe(true);
+    expect(
+      validateActArgs(
+        args({ proposedDurationSeconds: MAX_PROPOSED_DURATION_SECONDS }),
         world
       ).ok
     ).toBe(true);

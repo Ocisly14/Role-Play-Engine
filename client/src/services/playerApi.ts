@@ -43,6 +43,10 @@ export type PlayerPending =
 
 export type PlayerMode = "manual" | "delegated";
 
+/** In-world minutes per real minute; 0 is stopped. Mirrors PLAYER_SPEEDS. */
+export const PLAYER_SPEEDS = [0, 1, 2, 4] as const;
+export type PlayerSpeed = (typeof PLAYER_SPEEDS)[number];
+
 export interface FriendNote {
   gameDateTime: string;
   question?: string;
@@ -80,7 +84,8 @@ export interface PlayerView {
   state: {
     characterId: string;
     mode: PlayerMode;
-    manualClock?: "running" | "paused";
+    /** The speed clock; absent until the play page is first opened. */
+    speed?: PlayerSpeed;
     lastReactionAt?: string;
     pending: PlayerPending | null;
     friendLog: FriendNote[];
@@ -93,12 +98,15 @@ export interface PlayerView {
   alive: boolean;
   currentAction: {
     description: string;
-    progressMinutes: number;
-    resolvedDurationTicks?: number;
+    progressSeconds: number;
+    durationSeconds?: number;
   } | null;
   perceptions: PlayerPerception[];
   paused: boolean;
   awaitingReaction?: boolean;
+  /** The world is running back to back after the player's act. It stops by
+   *  itself when someone answers; with no answer it goes back to the speed. */
+  followingThrough?: boolean;
   options: { exits: MentionLabel[]; mentions: MentionLabel[] };
   learnedLanguages: string[];
   skillValues: Record<string, number>;
@@ -242,6 +250,13 @@ export function setPlayerMode(
   mode: PlayerMode
 ): Promise<PlayerView> {
   return playerMutation("put", `${base(sessionId)}/player/mode`, { mode });
+}
+
+export function setPlayerSpeed(
+  sessionId: string,
+  speed: PlayerSpeed
+): Promise<PlayerView> {
+  return playerMutation("put", `${base(sessionId)}/player/speed`, { speed });
 }
 
 export function editPlayerMemory(

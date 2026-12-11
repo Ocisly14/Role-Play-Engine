@@ -239,6 +239,12 @@ export interface DynamicNPCProfile {
   age?: number;
   gender?: string;
   appearance?: string;
+  /** What a stranger calls them at first sight — a few words of what anyone
+   *  can see ("银发盘髻的老妇人"), never their name or anything hidden. Used
+   *  wherever an unknown person has to be named in text: the player's
+   *  mention list, a say command's description, a relationship memory's
+   *  label. Absent, the first clause of `appearance` stands in. */
+  epithet?: string;
   personality?: string;
   background?: string;
   backstory?: string;

@@ -50,6 +50,7 @@ router.post("/simulation/:id/player/answer", playerController.answerFriend);
 router.post("/simulation/:id/player/advice", playerController.sendAdvice);
 router.post("/simulation/:id/player/command", playerController.submitCommand);
 router.put("/simulation/:id/player/mode", playerController.setMode);
+router.put("/simulation/:id/player/speed", playerController.setSpeed);
 router.post("/simulation/:id/player/memories", playerController.editMemory);
 router.put(
   "/simulation/:id/player/board/people/:handle/name",

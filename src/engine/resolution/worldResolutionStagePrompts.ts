@@ -25,6 +25,8 @@ import {
   CHECK_NEED_RULE,
   SURROUNDINGS_MEANING,
   TALK_DURATION_RULE,
+  UNATTENDED_PROCESS_MEANING,
+  UNATTENDED_PROCESS_RULE,
   renderEndingModes,
 } from "../rules/ruleTerms.js";
 import { catalogSkillName } from "../rules/skillCatalog.js";
@@ -233,7 +235,7 @@ ${tools} Call it once, with the complete array; a phase with nothing to report s
     case "endings":
       return `${head}
 
-Decide each ending action's objective result or absence of a new result. There are three closed modes: ${renderEndingModes()}. An \`outcome\` for a checked attempt is consistent with the supplied verdict. Its words, if any, still get their own speech row later.
+Decide each ending action's objective result or absence of a new result. There are three closed modes: ${renderEndingModes()}. An \`outcome\` for a checked attempt is consistent with the supplied verdict. Its words, if any, were delivered by code when they were said: they are not part of the outcome.
 
 Routine observation, listening or waiting does not create a retrospective result. Events reach their perceivers through occurrences when they happen and are rendered then. At the observer's ending, use \`no_change\` if nothing new needs settling. Do not summarize the interval, repeat events already delivered, or claim "no new information" or "nobody spoke". If the command also caused an actual change (sitting down, moving an item), use \`outcome\` for only that supported change; do not append a report of other people's activity. A checked search may expose a supported clue: state the objective evidence and route it in occurrences, leaving its interpretation to the character.
 
@@ -249,15 +251,15 @@ Decide how each action that begins this tick should run — and only that. Nothi
 
 ### Code owns the clock and the dice
 
-You set how long an action should take and how hard it is. You do not set whether time passed, whether the action is finished, or how a roll came out. \`resolvedDurationTicks\` is whole minutes, at least 1, and belongs only to a non-travel action — travel time is derived from the route the actor stated.
+You set how long an action should take and how hard it is. You do not set whether time passed, whether the action is finished, or how a roll came out. \`resolvedDurationSeconds\` is whole seconds, 5 to 604800, judged at the scale of seconds (standing up is about 10, not a minute), and belongs only to a non-travel action — travel time is derived from the route the actor stated.
 
 ### Action before speech
 
-Judge the attempt itself. ${TALK_DURATION_RULE} Any structured utterance is delivered when the action ends. Add \`opposedBy\` only for established active resistance to a checked task. Words quoted in \`description\` do not supply an \`utterance\`. Code rolls after this phase and supplies the result at settlement.`;
+Judge the attempt itself. ${TALK_DURATION_RULE} Code delivers any structured utterance when it is said. A command marked \`say\` is nothing but its words: its \`resolvedDurationSeconds\` is null — code clocks it by its words; every other non-travel command needs one. Add \`opposedBy\` only for established active resistance to a checked task. Words quoted in \`description\` do not supply an \`utterance\`. Code rolls after this phase and supplies the result at settlement.`;
     case "characterChanges":
       return `${head}
 
-Report the persistent changes this tick's actions make to characters — health, fatigue, position, spot, appearance and conditions — and only those. A result that is merely worth describing, and leaves no state behind, is not a change: it belongs to the occurrence phase, which is not this one.`;
+Report the persistent changes this tick's actions make to characters — health, fatigue, position, appearance and conditions — and only those. Where someone stands within their place is not yours: code writes it after the settlement from the occurrences. A result that is merely worth describing, and leaves no state behind, is not a change: it belongs to the occurrence phase, which is not this one.`;
     case "itemChanges":
       return `${head}
 
@@ -269,7 +271,7 @@ Report what this tick's actions do to places and to the passages between them �
     case "occurrences":
       return `${head}
 
-Report every objective thing that happened this tick that somebody could perceive, one flat row per fact, tied by \`actionIds\` to the actions it is the trace of. An outcome needs a \`speech:false\` row even if that action also spoke. Every ending command with an utterance additionally needs its own \`speech:true\` row: code supplies the words. These are separate obligations, not competing alternatives. Never cite a no_change ending or replay events as an observer's result. This is the last phase: everything above is decided, and the whole resolution is checked once you submit.`;
+Report every objective thing that happened this tick that somebody could perceive, one flat row per fact, tied by \`actionIds\` to the actions it is the trace of. An outcome needs a row. Spoken words are never a row: code delivered them when they were said. Never cite a pure_speech or no_change ending, or replay events as an observer's result. This is the last phase: everything above is decided, and the whole resolution is checked once you submit.`;
   }
 }
 
@@ -449,11 +451,13 @@ export function renderContextSegments(context: EngineResolutionContext): {
   });
   const activeActions = context.actions.activeActions.map((action) => {
     const { id, command, checkOutcome, ...rest } = action;
+    const since = context.actions.sinceStarted?.[id];
     return {
       actionId: id,
       ...rest,
       ...(checkOutcome ? { diceRoll: diceRollForPrompt(checkOutcome) } : {}),
       command: commandForPrompt(command),
+      ...(since && since.length > 0 ? { sinceStarted: since } : {}),
     };
   });
 
@@ -518,15 +522,23 @@ export function renderContextSegments(context: EngineResolutionContext): {
         // Phase-neutral: what each list MEANS, never which call answers it.
         // The phase instruction that follows the context names the one list
         // this request is about and demands it.
-        note: `\`starting\` and \`ending\` are the ids this tick asks about, and they are the only ones. \`stillRunning\` owes no ending entry. These actions stay active; a settlement may record supported intermediate effects without completing their pending steps. Every id under \`starting\` is an action that begins this minute — its time has not been spent, so it has no result yet. Every id under \`ending\` is an action whose time is up, ended in one of three modes: ${renderEndingModes()}. Ordinary observation or waiting needs no retrospective summary. \`endingWithUtterance\` lists the ending actions whose command carries an \`utterance\`: code attaches those exact words verbatim wherever they are delivered — never restate them; what is written about such a moment is what the words were NOT. \`startingWithUtterance\` lists starting actions whose command carries an \`utterance\`: those words are NOT said yet — they are delivered when the action ends (${TALK_DURATION_RULE}), when the id returns under \`endingWithUtterance\`. A \`diceRoll\` on an action row is what code rolled, and it is INPUT — judge consistently with it, never contradict it. \`startingWithoutSkill\` lists actions without a skill in the current catalog. These actions take no check. \`replaced\` lists endings the actor themselves cut short by issuing a new command this tick (the separately submitted successor with a matching \`replacesActionId\`): account for what was done up to this minute and stop there — never narrate how it would have finished, and never let it and its successor both happen in full.`,
+        note: `\`starting\` and \`ending\` are the ids this tick asks about, and they are the only ones. \`stillRunning\` owes no ending entry. These actions stay active; a settlement may record supported intermediate effects without completing their pending steps. Every id under \`starting\` is an action that begins now — its time has not been spent, so it has no result yet. Every id under \`ending\` is an action whose time is up, ended in one of three modes: ${renderEndingModes()}. Ordinary observation or waiting needs no retrospective summary. Spoken words are never the Engine's to deliver: code delivers each \`utterance\` verbatim when it is said (${TALK_DURATION_RULE}) — never restate one. \`startingWithUtterance\` lists starting actions whose command carries an \`utterance\`: those words are NOT said yet. A \`diceRoll\` on an action row is what code rolled, and it is INPUT — judge consistently with it, never contradict it. \`startingWithoutSkill\` lists actions without a skill in the current catalog. These actions take no check. \`replaced\` lists endings the actor themselves cut short by issuing a new command this tick (the separately submitted successor with a matching \`replacesActionId\`): account for what was done up to now and stop there — never narrate how it would have finished, and never let it and its successor both happen in full.`,
       },
     }),
     section("Tick", context.tick),
     section(
-      "New Commands (this tick — `utterance` is what the actor will have said when the action ends: it is spoken when the action ends, not on submission, and gets no occurrence yet; `proposedDurationTicks` is advisory)",
+      "New Commands (this tick — `utterance` is what the actor says; code delivers it when it is said, never as an occurrence of yours; `say: true` marks a command that is nothing but its words; `proposedDurationSeconds` is advisory)",
       newCommands
     ),
     section("Active Actions (in flight)", activeActions),
+    ...(context.processes?.length
+      ? [
+          section(
+            `Unattended Processes (due this minute. ${UNATTENDED_PROCESS_MEANING} Each was left changing by itself; \`description\` is the state the last settlement left it in, \`untouchedMinutes\` how long nobody has touched it. Its id is a source like an action id: a change's \`sourceActionId\` or an occurrence's \`actionIds\` may name it. It owes no ending entry and no occurrence)`,
+            context.processes
+          ),
+        ]
+      : []),
     section("Objective Events (already effective)", context.events),
     ...(skillGuidance.length > 0
       ? [`## Declared Skill Guidance\n\n${skillGuidance.join("\n\n---\n\n")}`]
@@ -566,7 +578,6 @@ function phaseWorklistSection(
     const worklist = resolutionWorklist(context);
     return `## The actions ENDING this tick — your worklist\n${json({
       ending: worklist.ending,
-      endingWithUtterance: worklist.endingWithUtterance,
       replaced: worklist.replaced,
     })}\n\nAnswer every id under \`ending\` exactly once, and no id that is not there.`;
   }
@@ -597,10 +608,16 @@ function phaseWorklistSection(
       .map((d) => d.actionId),
     starting: (draft.starting ?? []).map((s) => s.actionId),
     stillRunning: resolutionWorklist(context).stillRunning,
+    ...(context.processes?.length
+      ? { unattendedProcessesDue: context.processes.map((p) => p.processId) }
+      : {}),
   };
+  const processNote = context.processes?.length
+    ? ` Every id under \`unattendedProcessesDue\` is an unattended process to settle as well: ${UNATTENDED_PROCESS_RULE}`
+    : "";
   return `## The actions of this tick\n${json(
     actions
-  )}\n\nThese are the ids of this tick. The ids under \`endedWithoutNewResult\` close without changes or occurrences and MUST NOT be cited. All other listed ids are potential sources. Every id you write — a \`sourceActionId\`, an occurrence's \`actionIds\` — names one of them. \`stillRunning\` owes no ending entry and needs no mention merely to say it continues, but it may be cited when something perceptible or persistent actually came of it this minute.`;
+  )}\n\nThese are the ids of this tick. The ids under \`endedWithoutNewResult\` close without changes or occurrences and MUST NOT be cited. All other listed ids are potential sources. Every id you write — a \`sourceActionId\`, an occurrence's \`actionIds\` — names one of them. \`stillRunning\` owes no ending entry and needs no mention merely to say it continues, but it may be cited when something perceptible or persistent actually came of it this minute.${processNote}`;
 }
 
 /** What each starting action needs from its entry, in the terms the validator
@@ -620,16 +637,20 @@ function startObligationRows(
   return actionIds.map((actionId) => {
     const command = lookup.actionById.get(actionId)?.command;
     const spoken = Boolean(command?.utterance?.trim());
+    const say = command?.say === true;
     const skill = catalogSkillName(command?.declaredSkillId ?? "");
     return {
       actionId,
       actorId: command?.actorId,
       hasUtterance: spoken,
+      ...(say ? { say: true } : {}),
       declaredSkillId: skill ?? null,
-      proposedDurationTicks: command?.proposedDurationTicks,
-      timing: spoken
-        ? `Judge the attempt, not the sentence. Nothing but these words: resolvedDurationTicks 1, no check. Also does something observable: assess its duration. ${CHECK_NEED_RULE} The words land when the action ends. If deliberate travel: movement.route, omit duration.`
-        : "If non-travel: resolvedDurationTicks is REQUIRED, integer >= 1; assess the proposed duration. If deliberate travel: movement.route, omit duration. Quoted words in description are not an utterance.",
+      proposedDurationSeconds: command?.proposedDurationSeconds,
+      timing: say
+        ? "A say command — nothing but its words. resolvedDurationSeconds: null, and no movement (code clocks the words); no check unless the words are in a learned tongue (Languages), and no opposedBy."
+        : spoken
+          ? `Judge the attempt, not the sentence: its words are said as it is done. If non-travel: resolvedDurationSeconds is REQUIRED, whole seconds 5-604800 — the time of what it does. ${CHECK_NEED_RULE} If deliberate travel: movement.route, omit duration.`
+          : "If non-travel: resolvedDurationSeconds is REQUIRED, whole seconds 5-604800; assess the proposed duration. If deliberate travel: movement.route, omit duration. Quoted words in description are not an utterance.",
       ...(skill
         ? {
             check: `A skill was declared. ${CHECK_NEED_RULE} Name supported active resistance to a checked task in opposedBy.`,
@@ -643,7 +664,7 @@ const START_ROW_RULES =
   "Choose travel only from the actor's stated intent, never to avoid providing duration. Routes contain real place ids from the world graph, never empty strings or placeholders.";
 
 const OCCURRENCE_PAIR_RULES =
-  "Each pair means at least one row whose actionIds cites that action and whose speech flag matches. An action appearing with BOTH flags needs separate fact and speech rows; one row cannot satisfy both. This is a coverage checklist, not a limit on additional supported facts. Supply real perceivers and finished content; never substitute placeholder text.";
+  "Each obligation means at least one row whose actionIds cites that action. This is a coverage checklist, not a limit on additional supported facts. Supply real perceivers and finished content; never substitute placeholder text.";
 
 /** Concrete obligations derived from the same worklist the validator judges.
  * No semantic action classification: only structured utterances and proposed
@@ -744,7 +765,7 @@ function phaseDemand(phase: ResolutionPhase): string {
     case "endings":
       return `${call}: exactly one decision for every ending id. one of ${renderEndingModes()}; only \`outcome\` carries an outcome. Ordinary observation/waiting ends without a recap of personal experience. Do not reconstruct the interval or execute other active commands. For mixed commands, settle only actual new changes. Roll any actual damage first with real formulas.`;
     case "starts":
-      return `${call}: exactly one entry for every id listed under \`starting\` above, and no other id. A non-travel action gets \`resolvedDurationTicks\` in whole minutes, at least 1 (${TALK_DURATION_RULE}); a travel action gets \`movement\` with the route the actor stated (and \`vehicleId\` when they drive) and no duration, because code derives travel time from the route. ${CHECK_NEED_RULE} Ids under \`startingWithoutSkill\` omit \`check\` and \`opposedBy\`. No outcome and no speech: nothing has happened yet.`;
+      return `${call}: exactly one entry for every id listed under \`starting\` above, and no other id. A non-travel action gets \`resolvedDurationSeconds\` in whole seconds, 5 to 604800 — except a \`say\` command, whose duration is null (${TALK_DURATION_RULE}); a travel action gets \`movement\` with the route the actor stated (and \`vehicleId\` when they drive) and no duration, because code derives travel time from the route. ${CHECK_NEED_RULE} Ids under \`startingWithoutSkill\` omit \`check\` and \`opposedBy\`. No outcome and no speech: nothing has happened yet.`;
     case "characterChanges":
       return `${call}: one row for every persistent change this tick's actions actually made to a character, each naming its \`sourceActionId\` and \`characterId\`. Only state that CHANGED — a moment worth describing that leaves nothing behind is not a change and is not written here. Nothing changed is \`[]\`.`;
     case "itemChanges":
@@ -752,7 +773,7 @@ function phaseDemand(phase: ResolutionPhase): string {
     case "sceneChanges":
       return `${call}: one row for every persistent change this tick's actions made to a place or a passage, each naming its \`sourceActionId\` and \`sceneId\`. A \`passBlockedConnectionId\` on an accepted start already got that one walker through and leaves the passage shut for everybody else — so it is never paired with \`connectionBlock {blocked:false}\` for the same passage, which says the obstacle itself is gone. Nothing changed is \`[]\`.`;
     case "occurrences":
-      return `${call}: one \`speech:false\` row citing every ending decided \`mode: "outcome"\` above, and one \`speech:true\` row for EVERY id under \`endingWithUtterance\`, including endings with an outcome. An action that both spoke and did something needs both rows. Never a speech row for an id that is starting this tick — its words are delivered only when it ends under \`endingWithUtterance\`. Each row states one objective fact at full detail and lists in \`perceivers\` every character the evidence actually reached, with that character's \`sight\` and \`hearing\`; write \`content\` last, after the row's ids and perceivers are settled. Complete every required coverage pair listed above. Never cite a no_change ending, and never add an interval recap for an observer.`;
+      return `${call}: at least one row citing every ending decided \`mode: "outcome"\` above. Never a row for anyone's words — code delivered them when they were said. Each row states one objective fact at full detail and lists in \`perceivers\` every character the evidence actually reached, with that character's \`sight\` and \`hearing\`; write \`content\` last, after the row's ids and perceivers are settled. Complete every required obligation listed above. Never cite a pure_speech or no_change ending, and never add an interval recap for an observer.`;
   }
 }
 
@@ -824,7 +845,7 @@ export function renderPhaseRejection(
       ? `## Kept by code (${retained.length} rows) — do NOT resend\nThese rows passed on their own and are already part of this phase's answer. Code merges them with what you send now and validates the whole array again.\n${json(retained)}`
       : "## Kept by code (0 rows)\nNothing in your last answer passed on its own.";
     const refused = faulty.length
-      ? `## Refused rows (${faulty.length}) — rewrite or drop\nThese did not pass. Fix the fields the error names, including ids, speech or perceivers when those are wrong; preserve unaffected fields. A refused optional row you leave out is dropped, but mandatory coverage is still owed.\n${json(faulty)}`
+      ? `## Refused rows (${faulty.length}) — rewrite or drop\nThese did not pass. Fix the fields the error names, including ids or perceivers when those are wrong; preserve unaffected fields. A refused optional row you leave out is dropped, but mandatory coverage is still owed.\n${json(faulty)}`
       : undefined;
     const owed =
       phase === "starts"
@@ -838,7 +859,7 @@ export function renderPhaseRejection(
               repair.context,
               repair.draft
             );
-            return `## Still owed — send ONLY these (${pairs.length} coverage pairs${faulty.length ? ", plus any refused row you rewrite" : ""})\n${json(pairs)}\n\n${OCCURRENCE_PAIR_RULES}`;
+            return `## Still owed — send ONLY these (${pairs.length} obligations${faulty.length ? ", plus any refused row you rewrite" : ""})\n${json(pairs)}\n\n${OCCURRENCE_PAIR_RULES}`;
           })();
     const replaces =
       phase === "starts"

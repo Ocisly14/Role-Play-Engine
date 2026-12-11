@@ -3,9 +3,9 @@ id: watercraft_operation
 title: "Watercraft Operation"
 description: "Pilot, navigate, and handle boats and other watercraft."
 durationGuidance:
-  default: 3
-  range: "1-30"
-  notes: "a critical maneuver 1-3 min; docking or clearing a hazard 5-10 min; handling a storm 20-30 min"
+  default: 180
+  range: "10-1800"
+  notes: "a critical maneuver 10 s-3 min; docking or clearing a hazard 5-10 min; handling a storm 20-30 min"
 ---
 
 # Watercraft Operation guidance

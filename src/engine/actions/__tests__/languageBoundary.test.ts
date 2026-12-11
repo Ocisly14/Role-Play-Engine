@@ -46,7 +46,7 @@ const build = (skillId?: string, language?: string) =>
     {
       description: "I read the inscription.",
       objectRefs: [],
-      proposedDurationTicks: 2,
+      proposedDurationSeconds: 120,
       ...(skillId ? { skillId } : {}),
       ...(language ? { language } : {}),
     },

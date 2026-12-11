@@ -102,7 +102,7 @@ const cmd: ActionCommand = {
   issuedSceneId: "SCN_1",
   description: "act",
   objectRefs: [],
-  proposedDurationTicks: 1,
+  proposedDurationSeconds: 60,
 };
 
 const active: EngineAction = {
@@ -110,7 +110,7 @@ const active: EngineAction = {
   command: { ...cmd, commandId: "live", actorId: "npc_2" },
   status: "active",
   submittedAt: "t",
-  progressMinutes: 3,
+  progressSeconds: 180,
 };
 
 describe("buildEngineResolutionContext", () => {
@@ -118,7 +118,7 @@ describe("buildEngineResolutionContext", () => {
     dgsm: makeDgsm(),
     tickId: "tick_9",
     tickStartTime: "1923-04-02T09:15:00",
-    durationMinutes: 1,
+    durationSeconds: 60,
     triggers: [
       { actionIds: ["action_c1"], reason: "new_action" },
       { actionIds: ["action_live"], reason: "duration_reached" },
@@ -199,7 +199,7 @@ describe("buildEngineResolutionContext", () => {
     expect(context.tick).toEqual({
       tickId: "tick_9",
       tickStartTime: "1923-04-02T09:15:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
     });
     expect(context.rules.worldInvariants.length).toBeGreaterThan(0);
     expect(context.actions.newCommands).toEqual([cmd]);
@@ -217,7 +217,7 @@ describe("a command that names a person brings their pockets", () => {
       dgsm: makeDgsm(),
       tickId: "tick_9",
       tickStartTime: "1923-04-02T09:15:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
       triggers: [{ actionIds: ["action_c1"], reason: "new_action" }],
       newCommands: [{ ...cmd, objectRefs }],
       activeActions: [],
@@ -225,9 +225,7 @@ describe("a command that names a person brings their pockets", () => {
   }
 
   it("snapshots the inventory of a character the command points at", () => {
-    const context = build([
-      { kind: "character", id: "npc_far" },
-    ]);
+    const context = build([{ kind: "character", id: "npc_far" }]);
     expect(context.state.items).toContainEqual(
       expect.objectContaining({ id: "ledger", holder: "npc_far" })
     );
@@ -246,5 +244,26 @@ describe("a command that names a person brings their pockets", () => {
   it("leaves an uninvolved person's pockets out", () => {
     const context = build([]);
     expect(context.state.items.map((i) => i.id)).not.toContain("ledger");
+  });
+});
+
+describe("sinceStarted", () => {
+  it("the settlement context carries sinceStarted for each settling action", () => {
+    const since = {
+      action_live: [
+        { at: "1923-04-02T09:14:30", facts: ["npc_1 takes the lamp."] },
+      ],
+    };
+    const context = buildEngineResolutionContext({
+      dgsm: makeDgsm(),
+      tickId: "tick_10",
+      tickStartTime: "1923-04-02T09:15:00",
+      durationSeconds: 60,
+      triggers: [{ actionIds: ["action_live"], reason: "duration_reached" }],
+      newCommands: [],
+      activeActions: [active],
+      sinceStarted: since,
+    });
+    expect(context.actions.sinceStarted).toEqual(since);
   });
 });

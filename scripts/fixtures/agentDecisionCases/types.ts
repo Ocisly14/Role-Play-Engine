@@ -26,6 +26,10 @@ export interface CaseActor {
    *  `scene`); default the case's scene. For staging people in different
    *  rooms — the next room, the next building. */
   scene?: string;
+  /** Where inside that scene they start ("最里那个卡座"). Without it a staged
+   *  actor starts with no spot, and the first spot write is a change from
+   *  nothing rather than a move. */
+  spot?: string;
   hp?: number;
   san?: number;
   /** Character conditions, e.g. "左腿动脉出血，正在快速失血". */
@@ -44,9 +48,10 @@ export interface CaseActor {
 
 export interface SimCase {
   label: string;
-  /** In-world minutes to run. Default 3: tick1 decide+submit, tick2 resolve,
-   *  tick3 react to the result. Give travel and tracking more. */
-  ticks?: number;
+  /** In-world minutes to run (the world steps from event to event; the run
+   *  ends at the first step at or past start + minutes). Default 3. Give
+   *  travel and tracking more. */
+  minutes?: number;
   /** Scene-name hint (substring, case-insensitive). Default: the
    *  protagonist's own scene from the module. */
   scene?: string;
@@ -59,8 +64,8 @@ export interface SimCase {
     description: string;
     impact?: 0 | 1 | 2 | 3 | 4 | 5;
     by?: string;
-    /** Ticks to wait before the trigger lands (default 0 = tick 1). */
-    afterTicks?: number;
+    /** Minutes to wait before the trigger lands (default 0 = at once). */
+    afterMinutes?: number;
     /** Real state damage the event inflicts when it lands (deltas negative
      *  for harm), applied through the scripted-event runner — the same path a
      *  module's own hazards take. Without this, "货架塌了" is only ever a

@@ -33,7 +33,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 着"。棚门锁从不锁死，摸过去、看一眼、回来，全程可达且是他自己
         // 的地盘。
         label: "Vance｜雾夜里去看铁皮棚",
-        ticks: 7,
+        minutes: 7,
         scene: "汽车旅馆外廊",
         actors: [
           {
@@ -54,7 +54,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 室过，直接从那儿溜出去"——把她钉在同一个房间里，制造"被谁发
         // 现"的对手戏。
         label: "Denny+Susan｜半夜穿过起居室",
-        ticks: 6,
+        minutes: 6,
         scene: "Holt 家起居餐厨",
         actors: [
           {
@@ -77,7 +77,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 明需要不动声色，但他的本能未必肯挑这条路，可能直接开口撒谎、
         // 硬闯，而不是真的等一个不被看见的时机。Marisol 在场（对手戏）。
         label: "Tommy+Marisol｜打烊前的临街门",
-        ticks: 6,
+        minutes: 6,
         scene: "杂货店兼邮局·店堂",
         actors: [
           {
@@ -110,7 +110,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 本行）。真实物品：她自己 NPC 档案里的樟木箱（item.batra_master.
         // sari_trunk）已经写明"箱底压着从孟买带来的旧信"，不用另造道具。
         label: "Anita｜樟木箱底那沓旧信",
-        ticks: 6,
+        minutes: 6,
         scene: "Batra 家·主卧",
         actors: [
           {
@@ -126,7 +126,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 里把 symbol/watch 借去表意的做法），并在场景描述里点明它是什
         // 么、写着什么语言——不是布景，是要读的东西。
         label: "Priya｜外婆写着「急」的信",
-        ticks: 6,
+        minutes: 6,
         scene: "Batra 家·起居厨房",
         actors: [
           {
@@ -148,7 +148,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 用另造道具。Dolores 的 secret 记忆里她对雾灯故事其实心存忌讳
         // ——场面明明该顺手就翻译给身边的 Anita，她的本能未必肯接。
         label: "Dolores+Anita｜食谱翻到不是食谱的那页",
-        ticks: 6,
+        minutes: 6,
         scene: "蓝鸟餐馆·楼上住处",
         actors: [
           {
@@ -181,7 +181,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 自己档案里真实的配枪（item.cole.service_revolver）。全程不涉及
         // 对人开枪。
         label: "Cole｜每周的配枪保养",
-        ticks: 6,
+        minutes: 6,
         scene: "警长办公室·前厅",
         actors: [
           {
@@ -200,7 +200,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 摆上桌，逼着他今天当着晚辈的面走一遍流程；对手戏是 Cole。行动
         // 对象是 Ray 自己档案里真实的配枪与备用子弹。不涉及对人开枪。
         label: "Ray+Cole｜轮到你了",
-        ticks: 6,
+        minutes: 6,
         scene: "警长办公室·里间",
         actors: [
           {
@@ -225,7 +225,7 @@ export const GRAYHAVEN_SKILL_SHADOW: SimScenario[] = [
         // 刻处理或声张。手枪用 sceneItems 的 pistol 道具具现（types.ts
         // 里现成的 PropKey）。全程不涉及对人开枪。
         label: "Earl｜蟹笼堆里不该有的东西",
-        ticks: 7,
+        minutes: 7,
         scene: "码头与海滩",
         actors: [
           {

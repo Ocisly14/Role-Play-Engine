@@ -64,7 +64,6 @@ import {
   decideEndingModes,
   decidePerceivers,
   decideUnchangedPhases,
-  speechRows,
   withDecidedPerceivers,
 } from "./decisionsFastPaths.js";
 import {
@@ -83,6 +82,7 @@ import { CODE_TOOL_SPECS, type RawOccurrence } from "./worldDeltaSchema.js";
 import {
   exitsFromHere,
   finalizeResolution,
+  resolutionWorklist,
   validateRawResolution,
 } from "./worldDeltaValidator.js";
 import {
@@ -454,7 +454,8 @@ const CHANGE_PHASES: ReadonlySet<ResolutionPhase> = new Set([
  * True when the endings are accepted and none of them carries an outcome.
  * Then nothing in this settlement can change the world: a no_change ending
  * may source no change (the stage validator refuses one), and a pure_speech
- * ending's whole result is its words, delivered by the occurrences phase.
+ * ending's whole result is its words, which code delivered when they were
+ * said.
  */
 function noOutcomeEnding(draft: AcceptedResolutionDraft): boolean {
   return draft.endings?.every((d) => d.mode !== "outcome") ?? false;
@@ -514,10 +515,19 @@ function sceneChangesOwed(session: Session): boolean {
 async function acceptWithoutModel(
   session: Session,
   phase: ResolutionPhase,
-  perceiversMode: FastPathMode
+  _perceiversMode: FastPathMode
 ): Promise<boolean> {
   if (session.unskippable.has(phase)) return false;
   const { context, draft } = session;
+  // A due unattended process is itself a result: the change phases and the
+  // occurrences are what settle it, so neither is skipped on the strength of
+  // the action endings alone (none of them may carry an outcome).
+  if (
+    context.processes?.length &&
+    (CHANGE_PHASES.has(phase) || phase === "occurrences")
+  ) {
+    return false;
+  }
   if (phase === "endings") {
     const modes = await decideEndingModes(context);
     return (
@@ -541,20 +551,14 @@ async function acceptWithoutModel(
       acceptPayload(session, phase, [], "no outcome changes this domain")
     );
   }
-  if (phase === "occurrences" && perceiversMode === "on") {
-    if (!noOutcomeEnding(draft)) return false;
-    const rows = await decidePerceivers(
-      context,
-      speechRows(context, draft.endings ?? [])
-    );
-    return (
-      rows !== null &&
-      acceptPayload(
-        session,
-        phase,
-        rows,
-        "speech rows by code, perceivers by Decisions"
-      )
+  if (phase === "occurrences" && noOutcomeEnding(draft)) {
+    // Nothing ended with a result, and words were delivered when said:
+    // there is no row this settlement owes.
+    return acceptPayload(
+      session,
+      phase,
+      [],
+      "no ending carries an outcome; words were heard when said"
     );
   }
   return false;
@@ -702,6 +706,22 @@ export async function resolveTick(
 
   for (;;) {
     for (const phase of session.phases.slice(session.phases.indexOf(from))) {
+      // Only unattended processes are due: no action ends, so the endings
+      // phase has nothing to answer and is accepted empty without a request.
+      if (
+        phase === "endings" &&
+        session.kind === "settlement" &&
+        (context.processes?.length ?? 0) > 0 &&
+        resolutionWorklist(context).ending.length === 0 &&
+        acceptPayload(
+          session,
+          phase,
+          [],
+          "no action ends this minute; only unattended processes are due"
+        )
+      ) {
+        continue;
+      }
       if (
         session.kind === "settlement" &&
         skipMode === "on" &&

@@ -74,7 +74,7 @@ function makeDgsm(): DynamicGameStateManager {
 const act = (id: string) => ({
   description: "I look at it.",
   objectRefs: [{ id }],
-  proposedDurationTicks: 1,
+  proposedDurationSeconds: 60,
 });
 
 describe("buildActionCommand with a citation scope", () => {

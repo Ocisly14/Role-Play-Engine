@@ -7,11 +7,16 @@
     "y": 461,
     "z": 20
   },
-  "setting": "楼上是一套小住处:一间小客厅连着里屋卧室,窗子朝着主街。窗前一张旧摇椅正对着窗[item.bluebird_upstairs.rocking_chair];客厅当中摆着一张圆桌。一整面墙挂满了相框[item.bluebird_upstairs.photo_wall],相框旁钉着一只小木架。靠墙是一口深色五斗柜[item.bluebird_upstairs.dresser],门后钉着一本挂历[item.bluebird_upstairs.calendar]。里屋一张铁架床[item.bluebird_upstairs.bed],床头一只小床头柜;床脚立着一口深色木衣柜[item.bluebird_upstairs.wardrobe]。楼板不厚,楼下后厨和堂座的动静在这里都听得见,店门的开合声也传得上来。楼梯下去就是后厨[SCN_bluebird_kitchen],炉灶和烤箱的气味会顺着楼梯爬上来。",
+  "setting": "楼上是一套小住处:一间小客厅连着里屋卧室,窗子朝着主街。楼梯顶上没有门,上来就是客厅;客厅和里屋之间隔着一扇薄木门[item.bluebird_upstairs.bedroom_door]。窗前一张旧摇椅正对着窗[item.bluebird_upstairs.rocking_chair];客厅当中摆着一张圆桌。一整面墙挂满了相框[item.bluebird_upstairs.photo_wall],相框旁钉着一只小木架。靠墙是一口深色五斗柜[item.bluebird_upstairs.dresser],门后钉着一本挂历[item.bluebird_upstairs.calendar]。里屋一张铁架床[item.bluebird_upstairs.bed],床头一只小床头柜;床脚立着一口深色木衣柜[item.bluebird_upstairs.wardrobe]。楼板不厚,楼下后厨和堂座的动静在这里都听得见,店门的开合声也传得上来。楼梯下去就是后厨[SCN_bluebird_kitchen],炉灶和烤箱的气味会顺着楼梯爬上来。",
   "parentLocationId": "bluebird_diner",
   "indoor": true,
   "references": {
     "items": [
+      {
+        "id": "item.bluebird_upstairs.bedroom_door",
+        "name": "里屋木门",
+        "description": "一扇刷白漆的薄木门,没有锁,门轴有点松,隔着它说话跟没隔差不多。此刻半开着。"
+      },
       {
         "id": "item.bluebird_upstairs.photo_wall",
         "name": "相片墙",

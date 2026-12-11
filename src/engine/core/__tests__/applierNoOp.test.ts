@@ -83,7 +83,7 @@ describe("Applier — no-op filtering", () => {
         "stamina:npc_1": {
           fatigue: 1,
           fatigueLevel: 0,
-          exhaustedDrainTicks: 0,
+          exhaustedDrainMinutes: 0,
         },
       },
     });
@@ -93,7 +93,7 @@ describe("Applier — no-op filtering", () => {
         kind: "feature.setState",
         featureId: "stamina",
         key: "npc_1",
-        state: { fatigue: 1, fatigueLevel: 0, exhaustedDrainTicks: 0 },
+        state: { fatigue: 1, fatigueLevel: 0, exhaustedDrainMinutes: 0 },
       },
     ] as StateChange[]);
 

@@ -86,7 +86,8 @@ The distinction is causal rather than voluntary versus involuntary alone:
 - A direct action or external force that relocates the body without traversing
   that route uses `character.position`.
 - If the character remains in the same scene but is displaced within it, keep
-  their scene position and change `character.spot` instead.
+  their scene position; the occurrence says where in the scene they landed,
+  and code writes their spot from it.
 
 Use the final resolved resting place, not a speculative point along the
 flight. Do not emit both `movement.route` and `character.position` for the same
@@ -97,7 +98,8 @@ leg merely to make the displacement look more detailed.
 Position answers only where the character ends up. Resolve the other effects
 independently and combine them when the evidence supports them:
 
-- `character.position` or `character.spot` records the landing place;
+- `character.position` records a landing place in another scene; a landing
+  within the same scene is told by the occurrence;
 - `character.hp` records impact injury, using a real deterministic damage roll
   whenever damage is rolled;
 - `character.addCondition` records only a persistent, objectively verifiable
@@ -106,7 +108,7 @@ independently and combine them when the evidence supports them:
   to perceive it.
 
 Being moved does not imply injury, and injury does not imply relocation. A
-minor shove may change only `spot`; a vehicle strike may change position, HP
+minor shove may change only where they stand; a vehicle strike may change position, HP
 and condition together; an impact against an immovable barrier may cause
 damage without changing position.
 
@@ -128,12 +130,14 @@ the interior scene while the vehicle moves.
 
 ## Spots within a place
 
-`character.spot` is a short phrase describing where someone is inside their
-current place, such as "at the workbench, back to the door".
+A spot is a short phrase describing where someone is inside their current
+place, such as "at the workbench, back to the door". You read it; you never
+write it.
 
-- Set it when an action leaves the character somewhere spatially distinct:
-  seated, in cover, at a window or between two people.
-- An empty string clears it.
-- A spot persists until replaced or cleared by a location change.
-- When a resolved arrival leaves someone in a new scene, set their arrival spot
-  in the same resolution when the room can distinguish it.
+- After the settlement, code asks where everyone whose action ended — and
+  anyone an action moved — now stands, from the place's setting, the action
+  and your occurrences, and writes the spots itself.
+- So when an action leaves someone somewhere spatially distinct — seated, in
+  cover, at a window, between two people, under a table — the outcome and the
+  occurrence say so plainly.
+- A spot persists until replaced, and a change of place clears it.

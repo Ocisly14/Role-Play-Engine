@@ -12,10 +12,11 @@
 // references, invariants, transition legality, timing ownership and
 // roll-consistency (via the deterministic adjudicator).
 
-import { MAX_SPOT_LENGTH, normalizeSpot } from "../../state/characterSpot.js";
-import { addMinutes } from "../../state/gameClock.js";
+import { normalizeSpot } from "../../state/characterSpot.js";
+import { addSeconds } from "../../state/gameClock.js";
 import { needsExplicitItemId } from "../../state/itemId.js";
 import { actionIdForCommand } from "../actions/actionStore.js";
+import { speechSeconds } from "../actions/speechTime.js";
 import type {
   ActionCommand,
   ActionTransition,
@@ -32,11 +33,14 @@ import type {
 } from "../actions/types.js";
 import {
   HEARING_GRADES,
+  MAX_DURATION_SECONDS,
+  MIN_DURATION_SECONDS,
   SIGHT_GRADES,
   type SightGrade,
   perceivesAnything,
   perceivesSource,
 } from "../actions/types.js";
+import { isProcessId } from "../processes/unattendedProcesses.js";
 import { ENDING_MODE_MEANING, TALK_DURATION_RULE } from "../rules/ruleTerms.js";
 import { SKILL_CATALOG, catalogSkillName } from "../rules/skillCatalog.js";
 import { parseJsonResponse } from "../shared/jsonParse.js";
@@ -71,6 +75,10 @@ import type {
 // tick. Every read below that would throw on the wrong shape goes through
 // these, and the wrong shape becomes an addressed error the Engine can
 // correct — never a TypeError that takes the whole tick down.
+
+/** The timing reason of a start clocked by its words alone. */
+export const SPOKEN_TIMING_REASON =
+  "a spoken line takes as long as it takes to say";
 
 /** A JSON object and nothing else — not null, not an array. Exported because
  *  the phase validators read untrusted tool payloads through the same guard. */
@@ -155,11 +163,22 @@ export type Exit = NonNullable<ReturnType<typeof exitsFromHere>>[number];
 
 // ==================== Shared lookup tables ====================
 
+/** Has this action's whole duration been spent? */
+export function isSpent(action: {
+  progressSeconds: number;
+  durationSeconds?: number;
+}): boolean {
+  return (
+    action.durationSeconds !== undefined &&
+    action.progressSeconds >= action.durationSeconds
+  );
+}
+
 export interface KnownAction {
   status: EngineActionStatus;
   command: ActionCommand;
-  progressMinutes: number;
-  resolvedDurationTicks?: number;
+  progressSeconds: number;
+  durationSeconds?: number;
   check?: EngineAction["check"];
   /** The roll code made against `check`, present once the action is due.
    *  Its presence is what says "this was an attempt, not talk". */
@@ -177,6 +196,8 @@ export interface Lookup {
    *  (a Mythos entity, say) cannot be shocked, and the resolver reads the
    *  tick-start `san` from here rather than taking a second pass over state. */
   sanById: Map<string, { san: number; maxSan: number }>;
+  /** Each character's real name — an epithet must not carry it. */
+  nameById?: Map<string, string>;
   /** Every scene (interior and top-level node scenes alike). */
   sceneIds: Set<string>;
   /** EVERY place in the world — scene or road — from
@@ -202,13 +223,21 @@ export interface Lookup {
   placeSettings: Map<string, string>;
   /** Involved places' items with where they sit — for the after-submission
    *  check that every item is still a fixture, placed, or contained. */
-  placeItems: Map<string, Array<{ id: string; placement?: string; container?: string }>>;
+  placeItems: Map<
+    string,
+    Array<{ id: string; placement?: string; container?: string }>
+  >;
   /** FULL-world item→holder map (context.state.itemHolders). */
   itemHolders: Map<string, string>;
   /** All actions addressable this resolution (queued from commands + active).
    *  Active entries carry progress, duration and the bar set at start — all
    *  code-owned facts the entry rules read. */
   actionById: Map<string, KnownAction>;
+  /** The unattended processes this settlement looks at, id → the place the
+   *  thing is at. A source like an action (a change's `sourceActionId`, an
+   *  occurrence's `actionIds`), but with no command and no actor — kept out
+   *  of `actionById`, whose every entry carries a command. */
+  processPlaceIds: Map<string, string | undefined>;
   /** Actions the Engine is obliged to answer: the ones that have not begun,
    *  and the ones that are due or forced to stop. A triggered action that is
    *  merely still running is not here — silence means "keeps running". */
@@ -227,16 +256,16 @@ export interface Lookup {
  * split exists to stop.
  *
  * `starting` and `ending` identify the two moments that require answers. A
- * start is answered in `starting`; an end is answered either in `ending` or,
- * for pure talk, by a speech occurrence alone. An action that is merely still
+ * start is answered in `starting`; an end is answered in `ending` — pure talk
+ * too, by a null outcome: its words were delivered by code when they were
+ * said. An action that is merely still
  * running takes no entry at all: silence already means "keeps running".
  */
 export interface ResolutionWorklist {
   /** Queued: has not begun. Must appear in `starting`. */
   starting: string[];
-  /** It is due or forced to stop. Must be answered by an `ending` entry,
-   *  except that a pure-speech action is answered by its speech occurrence
-   *  alone. The duration was set once when the action began. */
+  /** It is due or forced to stop. Must be answered by an `ending` entry.
+   *  The duration was set once when the action began. */
   ending: string[];
   /** Active and not yet ending, including actions absent from the trigger.
    *  Informational only — the Engine owes these nothing. */
@@ -249,18 +278,11 @@ export interface ResolutionWorklist {
    *  by side — a notebook handed over twice, a couple leaving through a door
    *  one of them had already slammed. */
   replaced: string[];
-  /** Ending actions whose command carries an `utterance`. If the whole of
-   *  what happened is that the words were said, the answer is a `speech`
-   *  occurrence and no `ending` entry; if hands did something too, that part
-   *  is a second row and the entry carries the outcome. */
-  endingWithUtterance: string[];
   /** Starting actions whose command carries an `utterance`. The words are
-   *  NOT said yet: they land when the action ends — after one minute for plain
-   *  talk, after the attempt's own clock for a command that also does
-   *  something — and only then does a speech row cite it. Listed so the Engine is told, beside the utterance it can
-   *  read in New Commands, that the line is still in the actor's mouth —
-   *  measured: 26 speech rows in one run cited an id the Engine had itself
-   *  just placed under `starting`. */
+   *  NOT said yet: code delivers them when the action is done (words alone,
+   *  the moment they have been said). Listed
+   *  so the Engine is told, beside the utterance it can read in New
+   *  Commands, that the line is still in the actor's mouth. */
   startingWithUtterance: string[];
   /** Starting actions without a declared skill in the current catalog. */
   startingWithoutSkill: string[];
@@ -273,7 +295,6 @@ export function resolutionWorklist(
     starting: [],
     ending: [],
     stillRunning: [],
-    endingWithUtterance: [],
     startingWithUtterance: [],
     startingWithoutSkill: [],
     replaced: [],
@@ -309,10 +330,7 @@ export function resolutionWorklist(
     }
     const action = context.actions.activeActions.find((a) => a.id === id);
     if (!action) continue;
-    const durationTicks = action.resolvedDurationTicks;
-    const due =
-      durationTicks !== undefined &&
-      action.progressMinutes >= durationTicks * context.tick.durationMinutes;
+    const due = isSpent(action);
     if (due || explicitlyEnding.has(id)) {
       worklist.ending.push(id);
       // Cut short by its own actor: an entry is owed now, and the clock
@@ -324,21 +342,14 @@ export function resolutionWorklist(
   // Ongoing actions normally have no trigger until their clock expires.
   // Include them as context without creating any new resolution obligations.
   for (const action of context.actions.activeActions) {
-    const durationTicks = action.resolvedDurationTicks;
     if (
       action.status === "active" &&
       !queued.has(action.id) &&
       !explicitlyEnding.has(action.id) &&
-      (durationTicks === undefined ||
-        action.progressMinutes < durationTicks * context.tick.durationMinutes)
+      !isSpent(action)
     ) {
       worklist.stillRunning.push(action.id);
     }
-  }
-  for (const id of worklist.ending) {
-    const action = context.actions.activeActions.find((a) => a.id === id);
-    if (action?.command.utterance?.trim())
-      worklist.endingWithUtterance.push(id);
   }
   return worklist;
 }
@@ -411,9 +422,9 @@ export function buildLookup(context: EngineResolutionContext): Lookup {
     actionById.set(action.id, {
       status: action.status,
       command: action.command,
-      progressMinutes: action.progressMinutes,
-      ...(action.resolvedDurationTicks !== undefined
-        ? { resolvedDurationTicks: action.resolvedDurationTicks }
+      progressSeconds: action.progressSeconds,
+      ...(action.durationSeconds !== undefined
+        ? { durationSeconds: action.durationSeconds }
         : {}),
       ...(action.check !== undefined ? { check: action.check } : {}),
       ...(action.checkOutcome !== undefined
@@ -424,14 +435,19 @@ export function buildLookup(context: EngineResolutionContext): Lookup {
   for (const command of context.actions.newCommands) {
     const id = actionIdForCommand(command.commandId);
     if (!actionById.has(id)) {
-      actionById.set(id, { status: "queued", command, progressMinutes: 0 });
+      actionById.set(id, { status: "queued", command, progressSeconds: 0 });
     }
   }
+
+  const processPlaceIds = new Map<string, string | undefined>(
+    (context.processes ?? []).map((p) => [p.processId, p.placeId])
+  );
 
   return {
     characterIds,
     aliveCharacterIds,
     sanById,
+    nameById: new Map(context.state.characters.map((c) => [c.id, c.name])),
     sceneIds,
     placeIds,
     locationIds,
@@ -444,6 +460,7 @@ export function buildLookup(context: EngineResolutionContext): Lookup {
     placeItems,
     itemHolders,
     actionById,
+    processPlaceIds,
     requiredActionIds: new Set([...worklist.starting, ...worklist.ending]),
     endingActionIds: new Set(worklist.ending),
   };
@@ -570,11 +587,11 @@ export function validateStart(entry: RawActionStart, lookup: Lookup): string[] {
       for (const waypoint of route) {
         if (typeof waypoint !== "string" || !waypoint.trim()) {
           errs.push(
-            "movement.route entries must be place id strings, never empty strings. Use the real place ids along the actor’s stated route; if this is not travel, remove movement and provide resolvedDurationTicks instead"
+            "movement.route entries must be place id strings, never empty strings. Use the real place ids along the actor’s stated route; if this is not travel, remove movement and provide resolvedDurationSeconds instead"
           );
         } else if (!lookup.locationIds.has(waypoint)) {
           errs.push(
-            `movement.route waypoint "${waypoint}" is not a place in this world. Ground the actor's stated route in the world graph; never use placeholders. If the actor is not travelling, remove movement and provide resolvedDurationTicks instead`
+            `movement.route waypoint "${waypoint}" is not a place in this world. Ground the actor's stated route in the world graph; never use placeholders. If the actor is not travelling, remove movement and provide resolvedDurationSeconds instead`
           );
         }
       }
@@ -619,23 +636,50 @@ export function validateStart(entry: RawActionStart, lookup: Lookup): string[] {
   // long it takes; a travel action must NOT be clocked by hand — code derives
   // its time from the route, and the rules and the schema both say to omit
   // the field. Accepting it anyway (the runtime overrides it) taught the
-  // model the sentence was optional. Every new non-travel submission provides
-  // a duration, including plain talk (1). An utterance alone cannot establish
-  // that the command is only talk: routine physical work may need no check.
+  // model the sentence was optional. Every non-travel submission provides a
+  // duration, except a say command: it is nothing but its words, and code
+  // clocks it by the time they take to say.
   // Older finalized/persisted actions keep their existing timing.
-  if (entry.movement !== undefined) {
-    if (entry.resolvedDurationTicks !== undefined) {
+  // null is how the strict schema writes "no duration" (a say row must fill
+  // the duration branch's required field); it and absent are the same.
+  const seconds = entry.resolvedDurationSeconds ?? undefined;
+  if (known.command.say) {
+    if (seconds !== undefined) {
       errs.push(
-        "a movement action must omit resolvedDurationTicks — travel time is derived from the route and the mode of travel; drop the field"
+        `"${entry.actionId}" is a say command — nothing but its words, which code clocks by the time they take to say. Write resolvedDurationSeconds: null in THIS entry`
+      );
+    }
+    if (entry.movement !== undefined) {
+      errs.push(
+        `"${entry.actionId}" is a say command — saying something moves nobody. Drop movement`
+      );
+    }
+    if (entry.check && known.command.declaredSkillId !== "Languages") {
+      errs.push(
+        `"${entry.actionId}" is a say command — words are settled by whoever hears them, not by dice; only a learned tongue (Languages) is checked. Drop check`
+      );
+    }
+    if (entry.opposedBy?.length) {
+      errs.push(
+        `"${entry.actionId}" is a say command — nobody resists words with a skill; whoever hears them answers for themselves. Drop opposedBy`
+      );
+    }
+    return errs;
+  }
+  if (entry.movement !== undefined) {
+    if (seconds !== undefined) {
+      errs.push(
+        "a movement action must omit resolvedDurationSeconds — travel time is derived from the route and the mode of travel; drop the field"
       );
     }
   } else {
-    if (entry.resolvedDurationTicks === undefined) {
+    if (seconds === undefined) {
+      const proposed = known.command.proposedDurationSeconds;
       errs.push(
-        `a non-travel action needs resolvedDurationTicks. "${entry.actionId}" (actor "${known.command.actorId}") has ${known.command.utterance?.trim() ? "a structured utterance, which does not replace an explicit duration" : "no structured utterance"} and this entry has no movement. Add an integer duration >= 1 to THIS entry (${TALK_DURATION_RULE}); the command proposed ${known.command.proposedDurationTicks} tick(s), which you must assess. Words quoted only in description do not set utterance. Do not invent movement to avoid duration, and do not delete this action`
+        `a non-travel action needs resolvedDurationSeconds. "${entry.actionId}" (actor "${known.command.actorId}") is not a say command${known.command.utterance?.trim() ? " — its utterance is said as it is done and does not replace an explicit duration" : ""}, and this entry has no movement. Add a whole number of seconds, ${MIN_DURATION_SECONDS}-${MAX_DURATION_SECONDS}, to THIS entry (${TALK_DURATION_RULE})${proposed !== undefined ? `; the actor proposed ${proposed} s, which you must assess` : ""}. Do not invent movement to avoid duration, and do not delete this action`
       );
     }
-    errs.push(...validateDuration(entry.resolvedDurationTicks));
+    errs.push(...validateDuration(seconds));
   }
   return errs;
 }
@@ -737,13 +781,6 @@ export function occurrencesCiting(
   );
 }
 
-/** True when the row is a spoken line being delivered. Read as a boolean and
- *  nothing else: `"true"` is not a flag, and a missing flag is `false` only
- *  because the row then has to carry `content`, which is the safer failure. */
-export function isSpeechRow(o: RawOccurrence | null | undefined): boolean {
-  return o?.speech === true;
-}
-
 const SIGHT_SET: ReadonlySet<string> = new Set(SIGHT_GRADES);
 const HEARING_SET: ReadonlySet<string> = new Set(HEARING_GRADES);
 
@@ -833,9 +870,11 @@ export function validateEndOutcome(outcome: unknown): string[] {
   return [];
 }
 
-/** A lifecycle-only ending cannot hide a check result or undelivered words.
- * Whether there was a new physical result is adjudicated by the Engine; its
- * later deltas and occurrences must agree with this decision. */
+/** A lifecycle-only ending cannot hide a check result. Words are no reason
+ * against it: code delivered them when they were said, so a pure-speech
+ * ending assembles to this same null outcome. Whether there was a new
+ * physical result is adjudicated by the Engine; its later deltas and
+ * occurrences must agree with this decision. */
 export function validateNoChangeEnding(
   actionId: string,
   lookup: Lookup
@@ -845,11 +884,6 @@ export function validateNoChangeEnding(
   if (known?.check || known?.checkOutcome) {
     errors.push(
       'no_change cannot discard a check — use mode "outcome" for the objective result of the attempt'
-    );
-  }
-  if (known?.command.utterance?.trim()) {
-    errors.push(
-      'no_change cannot discard an utterance — use "pure_speech" for words alone or "outcome" for an attempt that also speaks'
     );
   }
   return errors;
@@ -882,36 +916,28 @@ function validateEnd(
     // happened, and re-issues the same action next minute — the loop the
     // old required field existed to prevent.
     errs.push(
-      `no occurrence cites this ending — the actor perceives nothing, concludes nothing happened, and re-issues the same action next minute. Add a speech:false entry to "occurrences" with this actionId in its "actionIds"`
+      `no occurrence cites this ending — the actor perceives nothing, concludes nothing happened, and re-issues the same action. Add an entry to "occurrences" with this actionId in its "actionIds"`
     );
     // Nothing else is worth saying about an ending nobody can see: the
     // outcome check below would only pile a second correction on the first.
-    return errs;
-  }
-  if (trace.every(isSpeechRow)) {
-    // The trace of an ENDING is what happened, and a speech row carries only
-    // the words. Pure talk is answered by its speech row alone and has no
-    // ending entry; an action that also did something physical owes a
-    // speech:false row for the physical part. Either way this entry, as
-    // sent, is wrong — and the two legal moves are named, because the last
-    // time this was refused without them the model had no move left and the
-    // tick died three rounds later.
-    errs.push(
-      `only a speech row cites this ending. If the whole of it was words said, drop this "ending" entry — the speech row alone answers pure talk. If something physical also happened, keep it and add a speech:false occurrence citing this actionId that states what happened`
-    );
     return errs;
   }
   errs.push(...validateEndOutcome(entry.outcome));
   return errs;
 }
 
-/** The bound the schema used to carry as `minimum: 1`. Strict mode has no
- *  numeric keywords, so the description says it and this enforces it. */
-function validateDuration(ticks: unknown): string[] {
-  if (ticks === undefined) return [];
-  if (!Number.isInteger(ticks) || (ticks as number) < 1) {
+/** The bounds the schema can only state in words: strict mode has no
+ *  numeric keywords, so the description says them and this enforces them —
+ *  the span of the Decisions duration bins, five seconds to seven days. */
+function validateDuration(seconds: unknown): string[] {
+  if (seconds === undefined) return [];
+  if (
+    !Number.isInteger(seconds) ||
+    (seconds as number) < MIN_DURATION_SECONDS ||
+    (seconds as number) > MAX_DURATION_SECONDS
+  ) {
     return [
-      `resolvedDurationTicks must be a whole number of minutes, at least 1 — got ${JSON.stringify(ticks)}`,
+      `resolvedDurationSeconds must be a whole number of seconds, ${MIN_DURATION_SECONDS}-${MAX_DURATION_SECONDS} — got ${JSON.stringify(seconds)}`,
     ];
   }
   return [];
@@ -924,9 +950,15 @@ const CHARACTER_OP_KINDS = opKinds(CHARACTER_OPS);
 const SCENE_OP_KINDS = opKinds(SCENE_OPS);
 const ITEM_OP_KINDS = opKinds(ITEM_OPS);
 
+/** An id a change or an occurrence may name as its source: an action of
+ *  this resolution, or an unattended process it looks at. */
+export function isKnownSource(id: string, lookup: Lookup): boolean {
+  return lookup.actionById.has(id) || lookup.processPlaceIds.has(id);
+}
+
 function validateCommonDelta(delta: RawSourcedDelta, lookup: Lookup): string[] {
   const errs: string[] = [];
-  if (!lookup.actionById.has(delta.sourceActionId)) {
+  if (!isKnownSource(delta.sourceActionId, lookup)) {
     errs.push(`sourceActionId "${delta.sourceActionId}" is unknown`);
   }
   if (!delta.operation || typeof delta.operation.kind !== "string") {
@@ -941,6 +973,33 @@ function validHolder(holder: string, lookup: Lookup): boolean {
     return lookup.placeIds.has(holder.slice("scene:".length));
   }
   return lookup.characterIds.has(holder);
+}
+
+/** An epithet is what someone who does not know them calls them: their
+ *  name in it hands the name to every stranger who reads it. */
+function epithetNameErrors(
+  epithet: string,
+  characterId: string,
+  lookup: Lookup
+): string[] {
+  const name = lookup.nameById?.get(characterId);
+  if (!name) return [];
+  const parts = [name, ...name.split(/\s+/)].filter((p) => p.length >= 2);
+  // A Latin name is matched as a word ("Ray" is not in "gray-haired"); one
+  // written without spaces (中文) anywhere in the epithet.
+  const hit = parts.find((p) =>
+    /^[\x20-\x7e]+$/.test(p)
+      ? new RegExp(
+          `\\b${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`,
+          "i"
+        ).test(epithet)
+      : epithet.includes(p)
+  );
+  return hit
+    ? [
+        `epithet "${epithet}" carries their name ("${hit}") — it is what a stranger who does not know them calls them, from what can be seen`,
+      ]
+    : [];
 }
 
 export function validateCharacterChange(
@@ -1001,21 +1060,6 @@ export function validateCharacterChange(
       }
       break;
     }
-    case "spot": {
-      // Free text by design. Whether "behind the counter" is a sensible place
-      // to be is a judgement in full context, which is what the Engine is;
-      // the only thing code can judge is whether the string is one a prompt
-      // line can carry. No emptiness check — `""` IS the clear.
-      const spot = op.spot;
-      if (typeof spot !== "string") {
-        errs.push(`spot requires a spot string ("" clears it)`);
-      } else if (spot.length > MAX_SPOT_LENGTH) {
-        errs.push(
-          `spot must be at most ${MAX_SPOT_LENGTH} characters — got ${spot.length}; it is a phrase, not a description`
-        );
-      }
-      break;
-    }
     case "setAppearance": {
       // Whole-prose replacement, like a scene's setSetting. Emptiness is
       // the one thing code can judge: a blank face is never the intent.
@@ -1024,19 +1068,32 @@ export function validateCharacterChange(
           `setAppearance requires a non-empty appearance string — the character's whole appearance prose, rewritten`
         );
       }
+      if (typeof op.epithet !== "string" || !op.epithet.trim()) {
+        errs.push(
+          "setAppearance requires a non-empty epithet — what a stranger calls them at first sight with this appearance; copy the current one when that did not change"
+        );
+      } else {
+        errs.push(...epithetNameErrors(op.epithet, delta.characterId, lookup));
+      }
       break;
     }
     case "addCondition": {
       const c = op.condition as
-        | { description?: string; id?: string }
+        | { description?: string; id?: string; epithet?: unknown }
         | undefined;
       if (!c || typeof c !== "object") {
         errs.push(
-          `addCondition.condition must be an object {id, description} — got ${typeof c === "string" ? `the string ${JSON.stringify(c)}` : typeof c}`
+          `addCondition.condition must be an object {id, description, epithet} — got ${typeof c === "string" ? `the string ${JSON.stringify(c)}` : typeof c}`
         );
       } else if (!c.id || !c.description) {
         errs.push(
           `addCondition.condition is missing ${[!c.id && "id", !c.description && "description"].filter(Boolean).join(" and ")}`
+        );
+      } else if (typeof c.epithet === "string" && c.epithet.trim()) {
+        errs.push(...epithetNameErrors(c.epithet, delta.characterId, lookup));
+      } else if (c.epithet !== undefined && c.epithet !== null) {
+        errs.push(
+          "addCondition.condition.epithet is a few words a stranger would call them while this lasts, or null"
         );
       }
       break;
@@ -1536,29 +1593,9 @@ export function validateSanityChecks(
   return errs;
 }
 
-/** Every due structured utterance is delivered, even when its action also
- * produced an outcome. Shared by the phase validator and final gate. */
-export function missingSpeechActionIds(
-  endingIds: ReadonlySet<string>,
-  rows: RawOccurrence[],
-  lookup: Lookup
-): string[] {
-  return [...endingIds].filter(
-    (id) =>
-      Boolean(lookup.actionById.get(id)?.command.utterance?.trim()) &&
-      !occurrencesCiting(id, rows).some(isSpeechRow)
-  );
-}
-
-export const missingSpeechMessage = (actionId: string): string =>
-  `"${actionId}" ends this tick with an utterance but no speech:true row cites it. Add a separate speech:true row with actionIds ["${actionId}"], targetIds and real perceivers; code supplies the exact words. Keep its speech:false result row if the action also has an outcome`;
-
 export function validateOccurrence(
   occ: RawOccurrence,
-  lookup: Lookup,
-  /** Actions whose time is spent this tick — the only ones a speech row may
-   *  cite, since the words are delivered when the action ends. */
-  endingIds: ReadonlySet<string> = new Set()
+  lookup: Lookup
 ): string[] {
   const errs: string[] = [];
   if (!Array.isArray(occ.actionIds) || occ.actionIds.length === 0) {
@@ -1569,54 +1606,15 @@ export function validateOccurrence(
   for (const id of listOf<unknown>(occ.actionIds)) {
     if (typeof id !== "string") {
       errs.push("actionIds: every entry must be an action id string");
-    } else if (!lookup.actionById.has(id)) {
+    } else if (!isKnownSource(id, lookup)) {
       errs.push(`actionIds: "${id}" is unknown`);
     }
   }
-  if (typeof occ.speech !== "boolean") {
-    errs.push(
-      "speech is required, true or false — true when this row delivers a spoken line for an id under `endingWithUtterance` (code adds the words), false when something happened"
-    );
+  if (typeof occ.content !== "string" || !occ.content.trim()) {
+    errs.push("content is required — one objective paragraph of what happened");
   }
-  const speech = isSpeechRow(occ);
-  if (speech) {
-    const cited = citedActionIds(occ);
-    if (cited.length > 1) {
-      // One row, one utterance. Code places a row where the actor of its
-      // FIRST cited action stands and copies every cited utterance onto it,
-      // so two speakers in one row put the second one's words in the first
-      // one's room.
-      errs.push(
-        `a speech row delivers ONE utterance, but this row cites ${cited.length} actions. Send one speech:true row per speaking action, each with its own targetIds and perceivers`
-      );
-    }
-    for (const id of cited) {
-      const known = lookup.actionById.get(id);
-      if (!known) continue;
-      if (!known.command.utterance?.trim()) {
-        errs.push(
-          `speech is true, but "${id}" carries no utterance — there are no words to deliver. Set speech false and write what happened in content`
-        );
-      } else if (!endingIds.has(id)) {
-        errs.push(
-          `speech is true, but "${id}" does not end this tick — its words are delivered when it ends and appears under \`endingWithUtterance\`. Leave this row out of the resubmission; the starting entry is all it needs now`
-        );
-      }
-    }
-    if (!Array.isArray(occ.targetIds)) {
-      errs.push(
-        "a speech row requires targetIds — who the words were addressed to (an empty list means the room)"
-      );
-    }
-  } else {
-    if (typeof occ.content !== "string" || !occ.content.trim()) {
-      errs.push(
-        "content is required when speech is false — one objective paragraph of what happened"
-      );
-    }
-    if (occ.targetIds !== undefined && !Array.isArray(occ.targetIds)) {
-      errs.push("targetIds must be an array of character ids");
-    }
+  if (occ.targetIds !== undefined && !Array.isArray(occ.targetIds)) {
+    errs.push("targetIds must be an array of character ids");
   }
   if (
     typeof occ.content === "string" &&
@@ -1624,7 +1622,7 @@ export function validateOccurrence(
       /\t[^\t\r\n]+\t/.test(occ.content))
   ) {
     errs.push(
-      "content is unfinished placeholder or tab-separated scratch text. Replace it with the complete objective account; on a speech row, omit content if there is no delivery detail. Preserve the row's actionIds, speech flag and real perceivers"
+      "content is unfinished placeholder or tab-separated scratch text. Replace it with the complete objective account. Preserve the row's actionIds and real perceivers"
     );
   }
   if (
@@ -1743,7 +1741,7 @@ export function notAChangeMessages(idField: string): string[] {
 
 /** An element of `occurrences` that is not an object. */
 export function notARowMessage(index: number): string {
-  return `occurrences[${index}] is not a row — every element is an object {"actionIds", "speech", "perceivers", ...}. Send it as one, or leave it out`;
+  return `occurrences[${index}] is not a row — every element is an object {"actionIds", "perceivers", "content", ...}. Send it as one, or leave it out`;
 }
 
 // ==================== Cross-domain checks ====================
@@ -2068,8 +2066,8 @@ export function validateRawResolution(
       );
     }
   }
-  // An ending answered by talk alone has no entry: its speech row is the
-  // answer. Anything else in the trigger's two lists needs an entry.
+  // Everything in the trigger's two lists needs an entry — pure talk too,
+  // as a null outcome: its words were delivered by code when said.
   const endingIds = new Set(resolutionWorklist(context).ending);
   const noChangeIds = new Set(
     (raw.ending ?? []).filter((e) => e?.outcome === null).map((e) => e.actionId)
@@ -2087,35 +2085,15 @@ export function validateRawResolution(
       }
     }
   }
-  const pureSpeechAnswer = (actionId: string): boolean => {
-    const trace = occurrencesCiting(actionId, raw.occurrences);
-    if (trace.length === 0 || !trace.every(isSpeechRow)) return false;
-    const known = lookup.actionById.get(actionId);
-    // Action before speech: a check was set at start, so this was an
-    // attempt the dice have answered, and talk alone cannot answer it.
-    if (known?.checkOutcome || known?.check) return false;
-    return Boolean(known?.command.utterance?.trim());
-  };
   for (const required of lookup.requiredActionIds) {
     if (seen.has(required)) continue;
-    if (endingIds.has(required) && pureSpeechAnswer(required)) continue;
     at({ kind: "resolution" }, [
       endingIds.has(required)
         ? lookup.actionById.get(required)?.checkOutcome ||
           lookup.actionById.get(required)?.check
-          ? `triggering action "${required}" was not answered — it ends this tick and it carried a check, so it was an attempt, not talk: give it an "ending" entry with an outcome consistent with its diceRoll plus a speech:false occurrence citing it (its words still get their own speech:true row)`
-          : `triggering action "${required}" was not answered — it ends this tick: give it an "ending" entry with an outcome plus a speech:false occurrence citing it; for no new result and no check or utterance give it an explicit null outcome with no occurrence; for words alone use a speech:true occurrence and no ending entry`
+          ? `triggering action "${required}" was not answered — it ends this tick and it carried a check, so it was an attempt, not talk: give it an "ending" entry with an outcome consistent with its diceRoll plus an occurrence citing it`
+          : `triggering action "${required}" was not answered — it ends this tick: give it an "ending" entry with an outcome plus an occurrence citing it; for no new result, or for words alone (already delivered when said), give it an explicit null outcome with no occurrence`
         : `triggering action "${required}" was not answered — it starts this tick and needs a "starting" entry`,
-    ]);
-  }
-
-  for (const actionId of missingSpeechActionIds(
-    endingIds,
-    raw.occurrences ?? [],
-    lookup
-  )) {
-    at({ kind: "occurrence", actionIds: [actionId] }, [
-      missingSpeechMessage(actionId),
     ]);
   }
 
@@ -2173,7 +2151,7 @@ export function validateRawResolution(
     }
     at(
       { kind: "occurrence", actionIds: citedActionIds(o) },
-      validateOccurrence(o as unknown as RawOccurrence, lookup, endingIds)
+      validateOccurrence(o as unknown as RawOccurrence, lookup)
     );
   }
 
@@ -2354,40 +2332,17 @@ function occurrenceTargets(o: RawOccurrence, lookup: Lookup): string[] {
 }
 
 /**
- * The finalized facts of a row. On a speech row the spoken line of each cited
- * command comes first, verbatim — `utterance` is the one part of a command
- * that is already objective, what anyone in earshot hears character for
- * character, so nothing gets to restate it. Before this, the Engine wrote a
- * third-person summary of the line and the renderer then re-imagined that
- * summary for each listener: two rewrites, and the actor's own diction never
- * reached anyone. The Engine's paragraph, when there is one, follows as a
- * `speech` fact (how it was said) or an `action_result` fact (what happened).
+ * The finalized facts of a row: the Engine's paragraph, as an
+ * `action_result` fact. Spoken words never come through here — code delivers
+ * them, verbatim, when the action that carries them is done
+ * (`speechOccurrences.ts`).
  */
 function factsOf(
   o: RawOccurrence,
-  lookup: Lookup
+  _lookup: Lookup
 ): Array<{ type: string; content: string; actorId?: string }> {
-  const facts: Array<{ type: string; content: string; actorId?: string }> = [];
-  if (isSpeechRow(o)) {
-    for (const actionId of o.actionIds ?? []) {
-      const command = lookup.actionById.get(actionId)?.command;
-      const spoken = command?.utterance?.trim();
-      if (!command || !spoken) continue;
-      facts.push({
-        type: "utterance",
-        content: spoken,
-        actorId: command.actorId,
-      });
-    }
-  }
   const content = o.content?.trim();
-  if (content) {
-    facts.push({
-      type: isSpeechRow(o) ? "speech" : "action_result",
-      content,
-    });
-  }
-  return facts;
+  return content ? [{ type: "action_result", content }] : [];
 }
 
 export function finalizeResolution(
@@ -2409,7 +2364,6 @@ export function finalizeResolution(
     }
   > = {};
   const checkInits: FinalizedResolution["checkInits"] = {};
-  const tickMinutes = context.tick.durationMinutes;
 
   // Which list an entry arrived in already says what happens to it, so the
   // status no longer has to be inferred from whether a `result` was present.
@@ -2442,39 +2396,28 @@ export function finalizeResolution(
         ...(entry.opposedBy ? { opposedBy: entry.opposedBy } : {}),
       };
     }
-    // Action before speech. Plain talk — an utterance-bearing command the
-    // Engine gave no clock — takes one minute: the words are delivered when
-    // the action ends, and a line left to "take" three minutes is three
-    // minutes in which nobody hears it. But a command that speaks WHILE it
-    // does something is clocked by what the Engine wrote for the attempt (a
-    // five-minute dressing with a "hold still" is five minutes), and the words
-    // land when the attempt ends. Measured before this: an eight-minute
-    // clean-and-dress command was clamped to one minute and judged pure
-    // speech because it carried a sentence. Movement keeps its route-derived
-    // clock (the orchestrator overrides it); the words land on arrival.
-    const spoken =
-      !entry.movement?.route?.length &&
-      Boolean(known.command.utterance?.trim()) &&
-      entry.resolvedDurationTicks === undefined;
-    const durationTicks = spoken ? 1 : entry.resolvedDurationTicks;
+    // A say command lasts as long as its words take to say. Anything else
+    // is clocked by what the Engine wrote for the attempt (a five-minute
+    // dressing with a "hold still" is five minutes), and its words are said
+    // as it is done. Movement keeps its route-derived clock (the orchestrator
+    // overrides it); the words are said on arrival.
+    const spoken = known.command.say === true;
+    const durationSeconds = spoken
+      ? speechSeconds(known.command.utterance ?? "")
+      : (entry.resolvedDurationSeconds ?? undefined);
     transitions.push({
       actionId: entry.actionId,
       actorId: known.command.actorId,
       from: known.status,
       to: "active",
-      progressDeltaMinutes: 0,
-      ...(durationTicks !== undefined
-        ? { resolvedDurationTicks: durationTicks }
-        : {}),
-      ...(spoken ? { timingReason: "a spoken line takes one minute" } : {}),
-      ...(durationTicks !== undefined
+      progressDeltaSeconds: 0,
+      ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      ...(spoken ? { timingReason: SPOKEN_TIMING_REASON } : {}),
+      ...(durationSeconds !== undefined
         ? {
-            nextWakeAt: addMinutes(
+            nextWakeAt: addSeconds(
               context.tick.tickStartTime,
-              Math.max(
-                tickMinutes,
-                durationTicks * tickMinutes - known.progressMinutes
-              )
+              Math.max(1, durationSeconds - known.progressSeconds)
             ),
           }
         : {}),
@@ -2484,44 +2427,18 @@ export function finalizeResolution(
   for (const entry of raw.ending ?? []) {
     const known = lookup.actionById.get(entry.actionId);
     if (!known) continue;
-    const durationTicks = known.resolvedDurationTicks;
     // Completed only if its time was actually spent; otherwise the world
     // reached it first and it was cut short.
-    const spent =
-      durationTicks !== undefined &&
-      known.progressMinutes >= durationTicks * tickMinutes;
+    const spent = isSpent(known);
     transitions.push({
       actionId: entry.actionId,
       actorId: known.command.actorId,
       from: known.status,
       to: spent ? "completed" : "interrupted",
-      progressDeltaMinutes: 0,
+      progressDeltaSeconds: 0,
       // The one thing an ending says. It travels as the transition's reason:
       // the renderer's "Result:" line and the event log both read it there.
       ...(typeof entry.outcome === "string" ? { reason: entry.outcome } : {}),
-    });
-  }
-  // A pure-speech action has no ending entry: its speech row ended it. The
-  // clock still has to close the action, so the transition is written here,
-  // with no reason — what came of it is the words, which every perceiver of
-  // the row (the actor included, when listed) receives as the row itself.
-  const answered = new Set((raw.ending ?? []).map((e) => e.actionId));
-  for (const id of resolutionWorklist(context).ending) {
-    if (answered.has(id)) continue;
-    const spoken = occurrencesCiting(id, raw.occurrences).some(isSpeechRow);
-    if (!spoken) continue;
-    const known = lookup.actionById.get(id);
-    if (!known) continue;
-    const durationTicks = known.resolvedDurationTicks;
-    const spent =
-      durationTicks !== undefined &&
-      known.progressMinutes >= durationTicks * tickMinutes;
-    transitions.push({
-      actionId: id,
-      actorId: known.command.actorId,
-      from: known.status,
-      to: spent ? "completed" : "interrupted",
-      progressDeltaMinutes: 0,
     });
   }
 
@@ -2561,7 +2478,7 @@ export function finalizeResolution(
   // Withdrawn (null) rows are dropped here, so ids below count only real
   // occurrences. Every row cites an action (validated), so the actor, the
   // place and — failing an explicit list — the targets all come from the
-  // command; the spoken line, on a speech row, comes from it too.
+  // command.
   const rawOccurrences: RawOccurrence[] = (raw.occurrences ?? []).filter(
     (o): o is RawOccurrence => o != null
   );
@@ -2580,9 +2497,13 @@ export function finalizeResolution(
   rawOccurrences.forEach((o, i) => {
     const occurrenceId = `occ_${context.tick.tickId}_${i}`;
     const actorId = occurrenceActor(o, lookup);
+    // A row tracing only an unattended process has no actor: it happened
+    // where the thing is.
     const locationId = actorId
       ? lookup.characterSceneIds.get(actorId)
-      : undefined;
+      : (o.actionIds ?? [])
+          .map((id) => lookup.processPlaceIds.get(id))
+          .find((id): id is string => id !== undefined);
     occurrences.push({
       id: occurrenceId,
       tickId: context.tick.tickId,
@@ -2633,7 +2554,9 @@ function makeSourced<T extends WorldDelta>(
   delta: T
 ): SourcedWorldDelta<T> {
   return {
-    source: { kind: "action", actionId: raw.sourceActionId },
+    source: isProcessId(raw.sourceActionId)
+      ? { kind: "process", processId: raw.sourceActionId }
+      : { kind: "action", actionId: raw.sourceActionId },
     delta,
   };
 }

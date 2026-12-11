@@ -17,7 +17,9 @@ import type {
 export interface FeatureReadContext {
   readonly gameDateTime: string;
   readonly tickTime: string;
-  readonly tickDurationMinutes: number;
+  /** Seconds of world time this step spent — the time since the previous
+   *  step, not a fixed minute. */
+  readonly elapsedSeconds: number;
 
   getSceneIds(): string[];
   getScene(sceneId: string): DynamicScene | undefined;
@@ -92,6 +94,8 @@ export interface FeatureReadContext {
 export interface ReadContextOptions {
   callerFeatureId: string;
   callerScope?: FeatureStateScope;
+  /** Seconds this step spent. Default 60. */
+  elapsedSeconds?: number;
 }
 
 /** Every region id in the world. A region is a `parentLocationId`, and the
@@ -123,7 +127,7 @@ export function makeDGSMFeatureReadContext(
     get tickTime() {
       return timePart(dgsm.getGameDateTime());
     },
-    tickDurationMinutes: 1,
+    elapsedSeconds: opts.elapsedSeconds ?? 60,
 
     getSceneIds: () => dgsm.getAllSceneIds(),
     getScene: (id) => dgsm.getScene(id) ?? undefined,

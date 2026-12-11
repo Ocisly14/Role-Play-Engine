@@ -1,4 +1,4 @@
-import { descriptionIdentifier } from "../state/perceivableDirectory.js";
+import { strangerName } from "../state/perceivableDirectory.js";
 import type { DynamicNPCProfile } from "../state/types.js";
 
 /** Player-facing handle -> what the player sees, for the four inputs. */
@@ -34,20 +34,31 @@ export type BuildInputResult =
 /** `@[handle]` inside free action text. */
 export const MENTION_TOKEN = /@\[([^\[\]\s]+)\]/g;
 
-/** How an unknown character is named in the player's own interface. */
+/** How an unknown character is named in the player's own interface and in
+ *  a say command's description (`strangerName`). */
 export function strangerLabel(
   profile: DynamicNPCProfile,
-  language: "zh" | "en",
+  language: "zh" | "en"
 ): string {
-  if (language === "zh") {
-    return profile.appearance ?? profile.occupation ?? "陌生人";
-  }
-  return descriptionIdentifier(profile);
+  return strangerName(profile, language);
+}
+
+/** The description of a `say` command, written by code: who is spoken to,
+ *  and nothing else — the words are the whole act. Shared by the player's
+ *  say input and an NPC's say tool. */
+export function sayDescription(
+  names: readonly string[],
+  language: "zh" | "en"
+): string {
+  const zh = language === "zh";
+  if (names.length === 0) return zh ? "我开口说话。" : "I speak.";
+  const joined = names.join(zh ? "、" : ", ");
+  return zh ? `我对${joined}说话。` : `I speak to ${joined}.`;
 }
 
 function ok(
   rawArgs: Record<string, unknown>,
-  unknownHandles: string[] = [],
+  unknownHandles: string[] = []
 ): BuildInputResult {
   return { ok: true, rawArgs, unknownHandles };
 }
@@ -58,7 +69,7 @@ function unique(items: string[]): string[] {
 
 export function buildPlayerActArgs(
   input: PlayerInput,
-  deps: BuildInputDeps,
+  deps: BuildInputDeps
 ): BuildInputResult {
   const zh = deps.language === "zh";
   switch (input.kind) {
@@ -66,38 +77,28 @@ export function buildPlayerActArgs(
       const target = deps.labels.get(input.to);
       if (!target) return { ok: false, reason: `unknown place: ${input.to}` };
       return ok({
-        description: zh ? `我走向${target.label}。` : `I walk to ${target.label}.`,
+        description: zh
+          ? `我走向${target.label}。`
+          : `I walk to ${target.label}.`,
         objectRefs: [{ id: input.to }],
-        proposedDurationTicks: 1,
       });
     }
     case "say": {
       const words = input.words.trim();
       if (!words) return { ok: false, reason: "empty words" };
       const handles = unique(input.to);
-      const first = handles.length > 0 ? deps.labels.get(handles[0]) : undefined;
       const unknown = handles.filter((h) => !deps.labels.has(h));
       if (unknown.length > 0) {
         return { ok: false, reason: `unknown handle: ${unknown[0]}` };
       }
-      let description: string;
-      if (!first) {
-        description = zh ? "我开口说话。" : "I speak.";
-      } else if (handles.length === 1) {
-        description = zh
-          ? `我对${first.label}说话。`
-          : `I speak to ${first.label}.`;
-      } else {
-        const names = handles
-          .map((h) => deps.labels.get(h)?.label ?? h)
-          .join(zh ? "、" : ", ");
-        description = zh ? `我对${names}说话。` : `I speak to ${names}.`;
-      }
       const rawArgs: Record<string, unknown> = {
-        description,
+        description: sayDescription(
+          handles.map((h) => deps.labels.get(h)?.label ?? h),
+          deps.language
+        ),
         objectRefs: handles.map((id) => ({ id })),
-        proposedDurationTicks: 1,
         utterance: words,
+        say: true,
       };
       if (input.language && !deps.nativeLanguages.includes(input.language)) {
         rawArgs.skillId = "Languages";
@@ -109,30 +110,40 @@ export function buildPlayerActArgs(
       const text = input.text.trim();
       const words = input.utterance?.trim();
       if (!text && !words) return { ok: false, reason: "empty action" };
-      const target = input.target === undefined ? undefined : deps.labels.get(input.target);
+      const target =
+        input.target === undefined ? undefined : deps.labels.get(input.target);
       if (input.target !== undefined && (!target || target.kind === "scene")) {
         return { ok: false, reason: `unknown action target: ${input.target}` };
       }
       const refs: string[] = target ? [target.handle] : [];
       const unknownHandles: string[] = [];
       const action = text || (zh ? "我开口说话。" : "I speak.");
-      const description = action.replace(MENTION_TOKEN, (whole, handle: string) => {
-        const entry = deps.labels.get(handle);
-        if (!entry) {
-          unknownHandles.push(handle);
-          return whole;
+      const description = action.replace(
+        MENTION_TOKEN,
+        (whole, handle: string) => {
+          const entry = deps.labels.get(handle);
+          if (!entry) {
+            unknownHandles.push(handle);
+            return whole;
+          }
+          refs.push(handle);
+          return entry.label;
         }
-        refs.push(handle);
-        return entry.label;
-      });
+      );
       const rawArgs: Record<string, unknown> = {
         description: target
           ? `${description} (${zh ? "对象" : "target"}: ${target.label})`
           : description,
         objectRefs: unique(refs).map((id) => ({ id })),
-        proposedDurationTicks: input.durationMinutes ?? 1,
+        // The player's estimate, in the minutes the play page asks for. None
+        // given, none put to the Engine.
+        ...(input.durationMinutes !== undefined
+          ? { proposedDurationSeconds: Math.round(input.durationMinutes * 60) }
+          : {}),
       };
       if (words) rawArgs.utterance = words;
+      // Words with nothing done: the same as saying them.
+      if (words && !text && !input.skillId) rawArgs.say = true;
       if (input.skillId) rawArgs.skillId = input.skillId;
       return ok(rawArgs, unique(unknownHandles));
     }
@@ -140,7 +151,6 @@ export function buildPlayerActArgs(
       return ok({
         description: zh ? "我躺下睡觉。" : "I lie down to sleep.",
         objectRefs: [],
-        proposedDurationTicks: 1,
         sleep: true,
       });
   }

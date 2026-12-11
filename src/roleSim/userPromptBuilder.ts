@@ -7,7 +7,7 @@
 
 import type { PromptSegment } from "../models/types.js";
 import type { DynamicGameStateManager } from "../state/DynamicGameState.js";
-import { formatForPrompt } from "../state/gameClock.js";
+import { formatForPrompt, formatSpanSeconds } from "../state/gameClock.js";
 import { resolveLocationById } from "../state/perceivedLocation.js";
 import type { RoleSimContext } from "./agent.js";
 import { formatMemories } from "./memoryFormatter.js";
@@ -152,12 +152,12 @@ ${block}`
     if (ctx.currentAction.startedAt) {
       bits.push(`started ${formatForPrompt(ctx.currentAction.startedAt)}`);
     }
-    if (typeof ctx.currentAction.progressMinutes === "number") {
-      bits.push(`~${ctx.currentAction.progressMinutes} min in`);
+    if (typeof ctx.currentAction.progressSeconds === "number") {
+      bits.push(`~${formatSpanSeconds(ctx.currentAction.progressSeconds)} in`);
     }
-    if (typeof ctx.currentAction.resolvedDurationTicks === "number") {
+    if (typeof ctx.currentAction.durationSeconds === "number") {
       bits.push(
-        `expected ~${ctx.currentAction.resolvedDurationTicks} min total`
+        `expected ~${formatSpanSeconds(ctx.currentAction.durationSeconds)} total`
       );
     }
     const suffix = bits.length > 0 ? `\n(${bits.join(", ")})` : "";
@@ -309,26 +309,26 @@ ${langName}.`
     // every byte it had.
     const callLine =
       ctx.player?.mode === "delegated"
-        ? `Call one tool now — \`act\`, \`continue\` or \`askFriend\`, plus any
-\`writeMemory\` worth keeping from what you just perceived. Write content in ${langName}.`
-        : `Call one tool now — \`act\` or \`continue\`, plus any \`writeMemory\`
-worth keeping from what you just perceived. Write content in ${langName}.`;
+        ? `Call one tool now — \`act\`, \`say\`, \`continue\` or \`askFriend\`, plus
+any \`writeMemory\` worth keeping from what you just perceived. Write content in ${langName}.`
+        : `Call one tool now — \`act\`, \`say\` or \`continue\`, plus any
+\`writeMemory\` worth keeping from what you just perceived. Write content in ${langName}.`;
     volatile.push(
       `## Decide
 Everything above is INPUT you have read — the world describing itself TO
 you. The bracketed tags in what you perceive — \`[stranger_a]\`,
 \`[item.clinic_upstairs.gramophone]\`, \`[SCN_clinic_waiting]\` — are the
 ONLY ids you may put in
-\`objectRefs\`; copy one exactly, without its brackets. Something you
-perceive with no tag is something you cannot act on this minute. Your
-in-character prose goes in \`description\` (and the exact words you speak
-in \`utterance\`) — never the tags.
+\`objectRefs\` (or \`say\`'s \`to\`); copy one exactly, without its brackets.
+Something you perceive with no tag is something you cannot act on this
+minute. Your in-character prose goes in \`description\` and the exact words
+you speak in \`words\` or \`utterance\` — never the tags.
 
 For \`act\`, submit only the next atomic action, with one immediate objective.
 Do not bundle separately completable tasks or later decisions into its duration.
 An action may span several ticks; use \`continue\` if the current one should
-keep running. Words attached to an act arrive at its end; speak separately
-first when they must precede a longer task.
+keep running. To only speak, \`say\`. Words attached to an act arrive at its
+end; to speak before a longer task, \`say\` it first.
 
 ${callLine}`
     );

@@ -3,9 +3,9 @@ id: swimming
 title: "Swimming"
 description: "Swim, dive, stay afloat, and act effectively in water."
 durationGuidance:
-  default: 3
-  range: "1-30"
-  notes: "a short crossing 1-3 min; a river crossing 5-10 min; a long swim or a rescue 15-30 min"
+  default: 180
+  range: "10-1800"
+  notes: "a short crossing 10 s-3 min; a river crossing 5-10 min; a long swim or a rescue 15-30 min"
 ---
 
 # Swimming guidance

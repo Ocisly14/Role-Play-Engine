@@ -95,6 +95,12 @@ export interface SimulationStatus {
   moduleName?: string;
   mapsPrefix?: string;
   weather?: string;
+  /** While running: the instant the next step runs the world to. */
+  nextEventAt?: string;
+  /** The player's speed (game minutes per real minute). */
+  speed?: number;
+  /** The world is running the player's act through, back to back. */
+  followingThrough?: boolean;
 }
 
 export interface SimulationListItem {

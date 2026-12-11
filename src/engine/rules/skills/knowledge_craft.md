@@ -3,9 +3,9 @@ id: knowledge_craft
 title: "Knowledge & Craft"
 description: "Apply humanities, law, finance, appraisal, art, and practical craft knowledge to a problem."
 durationGuidance:
-  default: 10
-  range: "1-120"
-  notes: "a glance-value appraisal or a date/period identification 1-5 min; a document analysis, ledger audit, or artifact reading 15-30 min; a made object or a full forensic reconstruction 60-120 min"
+  default: 600
+  range: "10-7200"
+  notes: "a glance-value appraisal or a date/period identification 10 s-5 min; a document analysis, ledger audit, or artifact reading 15-30 min; a made object or a full forensic reconstruction 60-120 min"
 ---
 
 # Knowledge & Craft guidance

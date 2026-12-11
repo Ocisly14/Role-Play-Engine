@@ -29,7 +29,7 @@ function resolveWithShock(context: EngineResolutionContext): RawTickResolution {
   const reason = context.trigger.triggers[0]?.reason;
   // The start judgement, at 08:00: one minute, no check.
   if (reason === "new_action") {
-    return { starting: [{ actionId, resolvedDurationTicks: 1 }], ending: [] };
+    return { starting: [{ actionId, resolvedDurationSeconds: 60 }], ending: [] };
   }
   // The settlement, at 08:01: the tarp comes away and the shock lands.
   return {
@@ -38,7 +38,6 @@ function resolveWithShock(context: EngineResolutionContext): RawTickResolution {
     occurrences: [
       {
         actionIds: [actionId],
-        speech: false,
         perceivers: [
           { characterId: "npc_1", sight: "clear", hearing: "clear" },
         ],
@@ -89,7 +88,7 @@ async function shockThem(engine: ReturnType<typeof setup>) {
     issuedSceneId: "SCN_1",
     description: "I pull the tarp back.",
     objectRefs: [],
-    proposedDurationTicks: 1,
+    proposedDurationSeconds: 60,
   });
   await engine.tickN(1);
 }

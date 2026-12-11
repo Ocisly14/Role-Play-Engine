@@ -4,8 +4,9 @@
 // When the World Action Engine resolves an action with a movement leg, it
 // annotates the action with a destination; this module plans the route once
 // (via the same planMovementRoute the pathfinding tool uses) and stores the
-// route as JSON-safe state on `action.runtime.movement`, then advances it one
-// minute per tick, emitting character.position StateChanges. Snapshot
+// route as JSON-safe state on `action.runtime.movement`, then advances it by
+// the seconds each step of the world spends, emitting character.position
+// StateChanges. Snapshot
 // rehydration resumes mid-route — same route, same progress, no restart.
 //
 // No model calls ever happen here. Arrival coincides with the Engine-set
@@ -76,7 +77,31 @@ export interface MovementRuntimeState {
   targetPosition: CharacterPosition;
   routeSnapshot: MovementStep[];
   currentStepIndex: number;
-  minutesIntoStep: number;
+  secondsIntoStep: number;
+}
+
+/** A step's walking time in whole seconds; a step that takes any time takes
+ *  at least one. */
+function stepSeconds(step: MovementStep): number {
+  return Math.max(1, Math.round(step.durationMinutes * 60));
+}
+
+/** A walker on a road is placed along it at least once a minute, so
+ *  perception of the road's items keeps up with where they are. */
+const ROAD_POSITION_UPDATE_SECONDS = 60;
+
+/** Seconds until this movement next changes something: the end of the
+ *  current step, or the next minute along a road. 0 when a step is due now
+ *  (a zero-duration step at the cursor, or a leg still to roll over). */
+export function secondsToNextStepBoundary(state: MovementRuntimeState): number {
+  const step = state.routeSnapshot[state.currentStepIndex];
+  if (!step || step.durationMinutes <= 0) return 0;
+  const rest = stepSeconds(step) - state.secondsIntoStep;
+  if (step.kind !== "along_road") return Math.max(0, rest);
+  const toMinute =
+    ROAD_POSITION_UPDATE_SECONDS -
+    (state.secondsIntoStep % ROAD_POSITION_UPDATE_SECONDS);
+  return Math.max(0, Math.min(rest, toMinute));
 }
 
 export function getMovementRuntime(
@@ -366,7 +391,7 @@ export function initMovementRuntime(
       targetPosition: planned.targetPosition,
       routeSnapshot: planned.steps,
       currentStepIndex: 0,
-      minutesIntoStep: 0,
+      secondsIntoStep: 0,
     },
     totalMinutes: estimate,
   };
@@ -378,11 +403,6 @@ export interface MovementAdvanceResult {
   blockedReason?: string;
 }
 
-/** Advance one in-flight movement by one minute. Mutates `state` in place
- *  (the caller persists it back onto action.runtime.movement). Mirrors the
- *  legacy subsystem's onTick semantics: immediate zero-duration transitions
- *  drain first, block checks run at each leg start, road positions
- *  interpolate per minute. */
 /** When the current leg's steps are exhausted, plan the next stated leg from
  *  where the walker now stands. Returns "arrived" past the last waypoint,
  *  a blocked-shaped reason when the next leg cannot be planned, undefined
@@ -403,21 +423,27 @@ function rolloverLeg(
     state.targetPosition = planned.targetPosition;
     state.routeSnapshot = planned.steps;
     state.currentStepIndex = 0;
-    state.minutesIntoStep = 0;
+    state.secondsIntoStep = 0;
   }
   return undefined;
 }
 
+/** Advance one in-flight movement by `elapsedSeconds` of world time.
+ *  Mutates `state` in place (the caller persists it back onto
+ *  action.runtime.movement). One advance may cross several step and leg
+ *  boundaries: zero-duration steps drain at once, block checks run as each
+ *  step is entered, road positions interpolate by the seconds spent. */
 export function advanceMovement(
   dgsm: DynamicGameStateManager,
   actorId: string,
-  state: MovementRuntimeState
+  state: MovementRuntimeState,
+  elapsedSeconds: number
 ): MovementAdvanceResult {
   const stateChanges: StateChange[] = [];
 
   // Driving is stateless binding: the wheel is held by being in the cab,
-  // this minute. Checked every advance — a driver yanked out mid-route
-  // stops the vehicle where it stands.
+  // now. Checked every advance — a driver yanked out mid-route stops the
+  // vehicle where it stands.
   if (state.vehicleId !== undefined) {
     const vehicle = dgsm.getVehicle(state.vehicleId);
     const actorPos = dgsm.getCharacterPosition(actorId);
@@ -436,58 +462,53 @@ export function advanceMovement(
     }
   }
 
-  let blocked = drainImmediate(dgsm, actorId, state, stateChanges);
-  if (blocked)
-    return { stateChanges, status: "blocked", blockedReason: blocked };
-
-  const rolled = rolloverLeg(dgsm, actorId, state);
-  if (rolled === "arrived") return { stateChanges, status: "arrived" };
-  if (rolled !== undefined) {
-    return { stateChanges, status: "blocked", blockedReason: rolled };
-  }
-  const stepEntry = state.routeSnapshot[state.currentStepIndex];
-  if (!stepEntry) return { stateChanges, status: "arrived" };
-
-  if (state.minutesIntoStep === 0 && stepEntry.blockCheck) {
-    const reason = dgsm.getConnectionBlockReason(
-      stepEntry.blockCheck.fromId,
-      stepEntry.blockCheck.toId
-    );
-    const granted = consumePassForStep(dgsm, state, stepEntry.blockCheck);
-    if (reason && !granted) {
-      return {
-        stateChanges,
-        status: "blocked",
-        blockedReason: `blocked: ${reason}`,
-      };
-    }
-  }
-
-  const duration = Math.max(1, stepEntry.durationMinutes);
-  state.minutesIntoStep += 1;
-  const progress = Math.min(state.minutesIntoStep / duration, 1);
-  const nextPosition = interpolateMovementPosition(
-    stepEntry.from,
-    stepEntry.to,
-    progress
-  );
-  stateChanges.push(positionChange(actorId, state, nextPosition));
-
-  if (progress >= 1) {
-    state.currentStepIndex += 1;
-    state.minutesIntoStep = 0;
-    blocked = drainImmediate(dgsm, actorId, state, stateChanges);
-    if (blocked) {
+  let budget = Math.max(0, elapsedSeconds);
+  for (;;) {
+    const blocked = drainImmediate(dgsm, actorId, state, stateChanges);
+    if (blocked)
       return { stateChanges, status: "blocked", blockedReason: blocked };
-    }
-    const rolledAfter = rolloverLeg(dgsm, actorId, state);
-    if (rolledAfter === "arrived") return { stateChanges, status: "arrived" };
-    if (rolledAfter !== undefined) {
-      return { stateChanges, status: "blocked", blockedReason: rolledAfter };
-    }
-  }
 
-  return { stateChanges, status: "moving" };
+    const rolled = rolloverLeg(dgsm, actorId, state);
+    if (rolled === "arrived") return { stateChanges, status: "arrived" };
+    if (rolled !== undefined) {
+      return { stateChanges, status: "blocked", blockedReason: rolled };
+    }
+    if (budget <= 0) return { stateChanges, status: "moving" };
+
+    const stepEntry = state.routeSnapshot[state.currentStepIndex];
+    if (!stepEntry) return { stateChanges, status: "arrived" };
+
+    if (state.secondsIntoStep === 0 && stepEntry.blockCheck) {
+      const reason = dgsm.getConnectionBlockReason(
+        stepEntry.blockCheck.fromId,
+        stepEntry.blockCheck.toId
+      );
+      const granted = consumePassForStep(dgsm, state, stepEntry.blockCheck);
+      if (reason && !granted) {
+        return {
+          stateChanges,
+          status: "blocked",
+          blockedReason: `blocked: ${reason}`,
+        };
+      }
+    }
+
+    const duration = stepSeconds(stepEntry);
+    const take = Math.min(budget, duration - state.secondsIntoStep);
+    state.secondsIntoStep += take;
+    budget -= take;
+    const progress = Math.min(state.secondsIntoStep / duration, 1);
+    stateChanges.push(
+      positionChange(
+        actorId,
+        state,
+        interpolateMovementPosition(stepEntry.from, stepEntry.to, progress)
+      )
+    );
+    if (progress < 1) return { stateChanges, status: "moving" };
+    state.currentStepIndex += 1;
+    state.secondsIntoStep = 0;
+  }
 }
 
 /** Drain zero-duration steps at the cursor, emitting a position change per
@@ -515,7 +536,7 @@ function drainImmediate(
 
     stateChanges.push(positionChange(actorId, state, entry.to));
     state.currentStepIndex += 1;
-    state.minutesIntoStep = 0;
+    state.secondsIntoStep = 0;
   }
 }
 

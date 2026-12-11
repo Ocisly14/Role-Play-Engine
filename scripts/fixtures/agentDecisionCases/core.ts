@@ -17,7 +17,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
         label: "警探：调度让他去现场",
         // 6 tick 只够看到出发；跨场景赶路要走完实际路径（拓扑寻路按分钟推进），
         // 给够 9 tick 才能看到位移持续推进而不是只提交了一次 movement 决策。
-        ticks: 9,
+        minutes: 9,
         actors: [
           {
             npc: "Bruno Galilei",
@@ -32,7 +32,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "毒贩：交货时间到了",
-        ticks: 9,
+        minutes: 9,
         actors: [
           {
             npc: "Angela",
@@ -42,7 +42,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务：交班后回住处",
-        ticks: 9,
+        minutes: 9,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -55,7 +55,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女：亲自送花过去",
-        ticks: 9,
+        minutes: 9,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -71,7 +71,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
         label: "打手：老板叫他过去",
         // Philip 的目标是"等他走了再说"——要观察到 Kovind 真正离场（不只是
         // 提交了移动决策），再给 Philip 留出反应的空间，比其他 case 多留 1 tick。
-        ticks: 10,
+        minutes: 10,
         actors: [
           { npc: "Kovind", goal: "老大让你现在就去{{destName}}，别让他等。" },
           { npc: "Philip Scaletta", goal: "别惹这个人，等他走了再说。" },
@@ -87,7 +87,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "侦探：赶在对方走之前问话",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Shandra Hernandez",
@@ -98,7 +98,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "书商：问客人书的来路",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Solomon",
@@ -116,7 +116,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女：招呼犹豫的客人",
-        ticks: 3,
+        minutes: 3,
         // Nancy 技能表里最高的是 Charm 65，goal 又是"让人好受一点"——charm.md
         // 的 "win genuine liking through warmth" 正是这个，interpreter 归到
         // charm 或 character_interaction 都合理。
@@ -133,7 +133,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "律师：向当事人确认事实",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Mrs. Barklyite (Lucia Shiny)",
@@ -144,7 +144,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务：提醒站台上的乘客",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -166,7 +166,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "钟表匠：把钥匙交出去",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Marks White",
@@ -178,7 +178,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "院长：把急救包递过去",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Vincent Galenus",
@@ -195,7 +195,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "毒贩：一手交货",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Angela",
@@ -207,7 +207,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "混混：把笔记本交出去了事",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Philip Scaletta",
@@ -222,7 +222,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女：把钥匙还给客人",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -247,7 +247,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "书商：读桌上那本笔记",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Solomon",
@@ -258,7 +258,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务：把灯点上",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -271,7 +271,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "钟表匠：把工具收起来",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Marks White",
@@ -291,7 +291,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女：搬花进屋避寒",
-        ticks: 3,
+        minutes: 3,
         // "搬进屋里"跨了门内外，interpreter 可能顺手拆出一个 movement step。
         actors: [
           {
@@ -303,7 +303,7 @@ export const CORE_SCENARIOS: SimScenario[] = [
       },
       {
         label: "警探：把笔记本收进证物袋",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Bruno Galilei",

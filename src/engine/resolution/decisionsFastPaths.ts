@@ -26,19 +26,24 @@ import {
   type ActionCommand,
   type EngineAction,
   HEARING_GRADES,
+  type OccurrencePerceiver,
   SIGHT_GRADES,
   perceivesAnything,
   perceivesSource,
 } from "../actions/types.js";
+import type { ProcessJudgement } from "../processes/unattendedProcesses.js";
 import {
   CHECK_NEED_RULE,
   STATED_ROUTE_RULE,
   TALK_DURATION_RULE,
+  UNATTENDED_PROCESS_MEANING,
   renderEndingModes,
 } from "../rules/ruleTerms.js";
 import { SKILL_CATALOG, catalogSkillName } from "../rules/skillCatalog.js";
 import {
+  type ProcessCandidateInput,
   perceiversInput,
+  processInputs,
   settlementInput,
   startsInput,
 } from "./decisionsInputs.js";
@@ -52,23 +57,30 @@ import type {
 
 // ==================== Shared ====================
 
-/** 43 bins: minutes up to an hour, hourly to a day, six-hourly to three
- *  days, daily to a week (design §6.2). */
-export const DURATION_BINS: readonly number[] = [
-  1,
-  2,
-  3,
+/** 47 bins, in seconds: 5/10/20/30 seconds, then minutes up to an hour,
+ *  hourly to a day, six-hourly to three days, daily to a week. The sub-minute
+ *  bins are what lets a glance or a nod take the seconds it takes. */
+export const DURATION_BINS_SECONDS: readonly number[] = [
   5,
   10,
-  15,
+  20,
   30,
-  60,
-  ...Array.from({ length: 23 }, (_, i) => (i + 2) * 60),
-  ...Array.from({ length: 8 }, (_, i) => 1440 + (i + 1) * 360),
-  5760,
-  7200,
-  8640,
-  10080,
+  ...[
+    1,
+    2,
+    3,
+    5,
+    10,
+    15,
+    30,
+    60,
+    ...Array.from({ length: 23 }, (_, i) => (i + 2) * 60),
+    ...Array.from({ length: 8 }, (_, i) => 1440 + (i + 1) * 360),
+    5760,
+    7200,
+    8640,
+    10080,
+  ].map((m) => m * 60),
 ];
 
 const CHECK_LEVELS = ["none", "regular", "hard", "extreme"] as const;
@@ -76,7 +88,10 @@ const CHECK_LEVELS = ["none", "regular", "hard", "extreme"] as const;
 const SIGHT_ORDER = [...SIGHT_GRADES].reverse();
 const HEARING_ORDER = [...HEARING_GRADES].reverse();
 
-function durationLabel(minutes: number): string {
+/** A bin in words: "5 s", "1 min", "2 h", "3 day(s)". */
+export function durationLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = seconds / 60;
   if (minutes < 60) return `${minutes} min`;
   if (minutes < 1440) return `${minutes / 60} h`;
   if (minutes % 1440 === 0) return `${minutes / 1440} day(s)`;
@@ -146,6 +161,11 @@ export interface DecidedStarts {
   rows: RawActionStart[];
   /** Their action ids. Every other new command goes to the LLM. */
   decided: Set<string>;
+  /** Commands that cite no place yet take the actor out of where they
+   *  stand. They get no row: no route can come from words that name no
+   *  place, so the start fails back to the actor (the orchestrator says
+   *  why), and neither code nor the model judges them further. */
+  uncitedDepartures: Set<string>;
 }
 
 interface StartPlan {
@@ -153,6 +173,8 @@ interface StartPlan {
   command: ActionCommand;
   checkSkill?: string;
   travel: "yes" | "no" | "ask";
+  /** Where the actor stands, by name, for the departure question. */
+  placeName?: string;
   routes: string[][];
   vehicleId?: string;
   opposedChoices: Array<{ value: string; description: string }>;
@@ -238,6 +260,19 @@ function startPlan(
     { value: "none", description: "Nobody actively resists." },
   ];
   const checkSkill = catalogSkillName(command.declaredSkillId ?? "");
+  // A say command is nothing but its words: it goes nowhere, takes the time
+  // its words take, and nobody resists words with a skill. Only a learned
+  // tongue's bar is left to ask.
+  if (command.say) {
+    return {
+      actionId,
+      command,
+      checkSkill,
+      travel: "no",
+      routes: [],
+      opposedChoices,
+    };
+  }
   if (checkSkill) {
     for (const other of context.state.characters) {
       if (
@@ -261,6 +296,7 @@ function startPlan(
     command,
     checkSkill,
     travel: placeRefs.length === 0 ? "no" : "ask",
+    ...(startId ? { placeName: dgsm.getScene(startId)?.name ?? startId } : {}),
     routes,
     ...(vehicle ? { vehicleId: vehicle.id } : {}),
     opposedChoices,
@@ -290,14 +326,32 @@ export async function decideStarts(
         instructions: `Command ${id}: does the actor set off to go to another place (rather than act where they are)?`,
       });
     }
-    if (p.travel !== "yes") {
+    if (p.travel === "no" && p.placeName) {
+      // The only way a walk becomes a position is a cited place. Words that
+      // set off for the next room without citing it would be settled as
+      // done — narrated as arriving — while the actor stays where they
+      // were. Asked here, in the start request already being made, so it
+      // costs no call of its own.
+      questions.push({
+        type: "predicate",
+        name: `leaves:${id}`,
+        instructions: `Command ${id} cites no place. Does it take the actor out of ${p.placeName} into another place — through a door, up or down a stair, out to the street — rather than act inside ${p.placeName}? Going up to a door or a window and staying in ${p.placeName} is not leaving it.`,
+      });
+    }
+    // A say command is clocked by its words in code; anything else that
+    // stays where it is needs its duration judged.
+    if (p.travel !== "yes" && !p.command.say) {
       questions.push({
         type: "choice",
         name: `duration:${id}`,
-        instructions: `Command ${id} (not travel): how long does it take? ${TALK_DURATION_RULE} The actor's own estimate is ${p.command.proposedDurationTicks} min (advisory).`,
-        choices: DURATION_BINS.map((m) => ({
-          value: String(m),
-          description: durationLabel(m),
+        instructions: `Command ${id} (not travel): how long does it take? ${TALK_DURATION_RULE}${
+          p.command.proposedDurationSeconds !== undefined
+            ? ` The actor's own estimate is ${p.command.proposedDurationSeconds} s (advisory).`
+            : ""
+        }`,
+        choices: DURATION_BINS_SECONDS.map((s) => ({
+          value: String(s),
+          description: durationLabel(s),
         })),
       });
     }
@@ -343,23 +397,37 @@ export async function decideStarts(
       }
     }
   }
-  const empty: DecidedStarts = { rows: [], decided: new Set() };
-  if (questions.length === 0 || questions.length > MAX_QUESTIONS_PER_REQUEST) {
-    return empty;
-  }
-  const result = await decide({
-    operation: "decisions:starts",
-    input: { text: startsInput(context) },
-    questions,
-    cacheKey: "engine:starts",
-  });
+  const empty: DecidedStarts = {
+    rows: [],
+    decided: new Set(),
+    uncitedDepartures: new Set(),
+  };
+  if (questions.length > MAX_QUESTIONS_PER_REQUEST) return empty;
+  // Nothing to ask (only say commands in a native tongue): every row is
+  // settled without a request.
+  const result =
+    questions.length === 0
+      ? { ok: true as const, answers: new Map<string, DecisionAnswer>() }
+      : await decide({
+          operation: "decisions:starts",
+          input: { text: startsInput(context) },
+          questions,
+          cacheKey: "engine:starts",
+        });
   if (!result.ok) return empty;
   const a = result.answers;
 
   const rows: RawActionStart[] = [];
   const decided = new Set<string>();
+  const uncitedDepartures = new Set<string>();
+  const leavesMin = thresholdEnv("DECISIONS_LEAVES_MIN", 0.5);
   for (const p of plans) {
     const id = p.actionId;
+    const leaves = prob(a, `leaves:${id}`);
+    if (leaves !== undefined && leaves >= leavesMin) {
+      uncitedDepartures.add(id);
+      continue;
+    }
     let travel = p.travel === "yes";
     if (p.travel === "ask") {
       const pt = prob(a, `travel:${id}`);
@@ -388,11 +456,13 @@ export async function decideStarts(
         if (v !== "on_foot") vehicleId = v;
       }
       row.movement = { route, ...(vehicleId ? { vehicleId } : {}) };
-    } else {
+    } else if (!p.command.say) {
       const d = topPick(a, `duration:${id}`);
       if (!d) continue;
-      row.resolvedDurationTicks = Number(d);
+      row.resolvedDurationSeconds = Number(d);
     }
+    // A say command carries no duration: the start gate takes it, and
+    // finalize clocks it by the time its words take to say.
     if (p.checkSkill) {
       const level = leanedCheckLevel(
         a.get(`check:${id}`),
@@ -414,7 +484,7 @@ export async function decideStarts(
     rows.push(row);
     decided.add(id);
   }
-  return { rows, decided };
+  return { rows, decided, uncitedDepartures };
 }
 
 // ==================== Ending modes (§6.3 step 1) ====================
@@ -519,32 +589,89 @@ export async function decideUnchangedPhases(
   return none;
 }
 
-// ==================== Speech rows + perceivers (§6.3 steps 4–5) ====================
+// ==================== Perceivers (§6.3 step 5) ====================
 
-/** One speech row per pure-speech ending, built by code: the words are the
- *  command's, the addressees its target / recipient characters. Perceivers
- *  are left empty for `decidePerceivers`. */
-export function speechRows(
+/** A row that is someone's words being said (built by code for a line's
+ *  delivery): its hearing question asks about the words too. */
+function isWordsRow(row: RawOccurrence): boolean {
+  return (row as { words?: unknown }).words === true;
+}
+
+/** A row that is someone beginning an action (`decideSourcePerceivers`'
+ *  onsets): its actor is still where the command was decided, whatever
+ *  place the command names as its end. */
+function isOnsetRow(row: RawOccurrence): boolean {
+  return (row as { onset?: unknown }).onset === true;
+}
+
+/** Where a candidate perceiver is, as the questions say it: the place and
+ *  the spot. Set beside the source's own place and spot so the two are
+ *  compared in the question itself — given only "from where they are", the
+ *  grader had to find the perceiver in the People list, and graded someone
+ *  on the next stool as glimpsing a figure (2026-12-05, trace 0302). */
+function perceiverAt(
   context: EngineResolutionContext,
-  endings: readonly EndingDecision[]
-): RawOccurrence[] {
-  const rows: RawOccurrence[] = [];
-  for (const d of endings) {
-    if (d.mode !== "pure_speech") continue;
-    const action = endingAction(context, d.actionId);
-    if (!action) continue;
-    // Pure speech: the people its command cites are the people it is said to.
-    const targetIds = action.command.objectRefs
-      .filter((r) => r.kind === "character")
-      .map((r) => r.id);
-    rows.push({
-      actionIds: [d.actionId],
-      speech: true,
-      targetIds,
-      perceivers: [],
-    });
+  c: EngineResolutionContext["state"]["characters"][number]
+): string {
+  const place = c.locationId ? ` is in ${placeLabel(context, c.locationId)}` : "";
+  const spot = c.spot ? `${place ? "," : ""} at "${c.spot}"` : "";
+  return place || spot ? `${c.id}${place}${spot}.` : "";
+}
+
+/** A place as the questions name it: its name and its id. */
+function placeLabel(context: EngineResolutionContext, id: string): string {
+  const name = context.state.places.find((p) => p.id === id)?.name;
+  return name ? `${name} [${id}]` : `[${id}]`;
+}
+
+/**
+ * Who or what a row is the trace of, for the perceivers questions: each
+ * actor with the place they act in and the spot they act from (this
+ * minute's, before the spot judgement moves anyone), or an unattended
+ * process's thing where it is. `subject` is what "seeing … do it" names.
+ * Undefined when the row cites nothing known — the question then asks about
+ * the row as before.
+ */
+export function rowSource(
+  context: EngineResolutionContext,
+  row: RawOccurrence
+): { trace: string; subject: string } | undefined {
+  const ids = Array.isArray(row.actionIds) ? row.actionIds : [];
+  const actors: string[] = [];
+  const names: string[] = [];
+  for (const id of ids) {
+    const actorId = endingAction(context, id)?.command.actorId;
+    if (!actorId || actors.includes(actorId)) continue;
+    actors.push(actorId);
   }
-  return rows;
+  const parts = actors.map((actorId) => {
+    const c = context.state.characters.find((x) => x.id === actorId);
+    const name = c?.name ?? actorId;
+    names.push(name);
+    const where = c?.locationId
+      ? ` acting in ${placeLabel(context, c.locationId)}`
+      : "";
+    const spot = c?.spot ? `, from "${c.spot}"` : "";
+    return `${name} (${actorId})${where}${spot}`;
+  });
+  if (parts.length > 0) {
+    return {
+      trace: parts.join(", and "),
+      subject: `${names.join(" and ")} do it`,
+    };
+  }
+  for (const id of ids) {
+    const process = context.processes?.find((p) => p.processId === id);
+    if (!process) continue;
+    const where = process.placeId
+      ? ` in ${placeLabel(context, process.placeId)}`
+      : "";
+    return {
+      trace: `${process.itemName} (${process.itemId}) changing by itself${where}`,
+      subject: "it",
+    };
+  }
+  return undefined;
 }
 
 /**
@@ -552,14 +679,16 @@ export function speechRows(
  * actors of the row's own actions are not asked about: someone who acted is
  * awake, and knows what they said and did — code lists them clear on both.
  * Every other living character is a candidate, asked two questions, one per
- * sense, against the one grade scale in the input. The answer leans to the
- * clearer grade when it is close (missing a perceiver is the error nobody
- * sees). Null when the request fails or would not fit — the caller then
- * asks the LLM.
+ * sense, against the one grade scale in the input, with where the source
+ * and the candidate each are side by side. The most probable grade is
+ * taken, or the clearer of the top two when Decisions is unsure
+ * (`topGrade`). Null when the request fails or would not fit — the caller
+ * then asks the LLM.
  */
 export async function decidePerceivers(
   context: EngineResolutionContext,
-  rows: readonly RawOccurrence[]
+  rows: readonly RawOccurrence[],
+  opts: { actionsHeading?: string } = {}
 ): Promise<RawOccurrence[] | null> {
   const living = context.state.characters.filter((c) => c.alive);
   const actorsOf = (row: RawOccurrence): Set<string> =>
@@ -573,23 +702,36 @@ export async function decidePerceivers(
     return living.filter((c) => !actors.has(c.id));
   };
   const questions: DecisionQuestion[] = [];
-  // One line per question: which row, whom, which sense. The scale is
-  // defined once in the input (`perceiversInput`), and nothing here tells
-  // Decisions how sight or sound travels — that judgement is what it is
-  // asked for.
+  // One line per question: which row, whose doing, whom, which sense. The
+  // scale is defined once in the input (`perceiversInput`), and nothing here
+  // tells Decisions how sight or sound travels — that judgement is what it
+  // is asked for. What it is asked ABOUT is the row's source, named here
+  // with where it was: asked about "the row", it graded what the row's text
+  // described, which for an observation is somewhere else entirely.
   rows.forEach((row, i) => {
+    const source = rowSource(context, row);
     for (const c of others(row)) {
+      const ask = (sense: "seeing" | "hearing") => {
+        if (!source) return `Row ${i}: what does ${c.id} get by ${sense} it?`;
+        const words = sense === "hearing" && isWordsRow(row);
+        const begun = isOnsetRow(row)
+          ? ", just beginning it — still there, wherever it is meant to end"
+          : "";
+        const at = perceiverAt(context, c);
+        const from = at ? `${at} From there` : `From where ${c.id} is`;
+        return `Row ${i} is the trace of ${source.trace}${begun}. ${from}, what do they get by ${sense} ${source.subject}${words ? " — their words included" : ""}?`;
+      };
       questions.push(
         {
           type: "choice",
           name: `sight:${i}:${c.id}`,
-          instructions: `Row ${i}: what does ${c.id} get by seeing it?`,
+          instructions: ask("seeing"),
           choices: SIGHT_ORDER.map((v) => ({ value: v, description: v })),
         },
         {
           type: "choice",
           name: `hearing:${i}:${c.id}`,
-          instructions: `Row ${i}: what does ${c.id} get by hearing it?`,
+          instructions: ask("hearing"),
           choices: HEARING_ORDER.map((v) => ({ value: v, description: v })),
         }
       );
@@ -602,11 +744,11 @@ export async function decidePerceivers(
       : await decide({
           operation: "decisions:perceivers",
           input: {
-            text: perceiversInput(context),
+            text: perceiversInput(context, opts),
             json: rows.map((r, i) => ({
               row: i,
               actionIds: r.actionIds,
-              speech: r.speech,
+              ...(isWordsRow(r) ? { words: true } : {}),
               ...(r.content ? { content: r.content } : {}),
             })),
           },
@@ -632,6 +774,50 @@ export async function decidePerceivers(
     }
     return { ...row, perceivers };
   });
+}
+
+/**
+ * Who perceives each source by sight and by hearing, from Decisions: an
+ * action as it starts (its onset), or its words as they are said. `context`
+ * is settlement-shaped — its triggers name the source actions, so the
+ * Surroundings are measured from where their actors stand — and is only
+ * read for the question's input. The source's own actor is not among the
+ * perceivers. Null when the request fails or would not fit; the caller then
+ * keeps everyone at the actor's place, clear.
+ */
+export async function decideSourcePerceivers(
+  context: EngineResolutionContext,
+  sources: ReadonlyArray<{ rowId: string; actionId: string; words: boolean }>,
+  actionsHeading: string
+): Promise<Map<string, OccurrencePerceiver[]> | null> {
+  if (sources.length === 0) return new Map();
+  const rows: RawOccurrence[] = sources.map(
+    (s) =>
+      ({
+        actionIds: [s.actionId],
+        perceivers: [],
+        content: "",
+        ...(s.words ? { words: true } : { onset: true }),
+      }) as RawOccurrence
+  );
+  const decided = await decidePerceivers(context, rows, { actionsHeading });
+  if (!decided) return null;
+  const out = new Map<string, OccurrencePerceiver[]>();
+  decided.forEach((row, i) => {
+    const source = sources[i];
+    const actorId = endingAction(context, source.actionId)?.command.actorId;
+    out.set(
+      source.rowId,
+      (row.perceivers ?? [])
+        .filter((p) => p.characterId !== actorId)
+        .map((p) => ({
+          characterId: p.characterId,
+          sight: p.sight,
+          hearing: p.hearing,
+        }))
+    );
+  });
+  return out;
 }
 
 /**
@@ -678,20 +864,130 @@ function keepSourcedSanityChecks(row: RawOccurrence): RawOccurrence {
   } as RawOccurrence;
 }
 
-/** The most probable grade, as it is (design §6.5); "none" when there is no
- *  answer. `order` runs from "none" to the clearest grade. There used to be
- *  two leans toward perceiving — "none" needed 0.7, and two close adjacent
- *  grades took the clearer — and both pushed people out of earshot into a
- *  faint trace (someone 120 m away "heard" a question asked at a door,
- *  2026-11-18); removed. */
+/** Below this, the most probable grade is a guess: the grade goes to the
+ *  clearer of the top two. */
+export const PERCEPTION_UNSURE_BELOW = 0.5;
+
+/** The most probable grade (design §6.5), except when Decisions is unsure —
+ *  the top grade under `PERCEPTION_UNSURE_BELOW` — then the clearer of the
+ *  top two. "none" when there is no answer. `order` runs from "none" to the
+ *  clearest grade.
+ *
+ *  History. There used to be two leans toward perceiving on every answer —
+ *  "none" needed 0.7, and two close adjacent grades took the clearer — and
+ *  both pushed people out of earshot into a faint trace (someone 120 m away
+ *  "heard" a question asked at a door, 2026-11-18); removed. Plain argmax
+ *  then turned a near-flat answer (0.18 / 0.35 / 0.32 / 0.15) about someone
+ *  on the next stool into a glimpse of a figure, and the viewer took her for
+ *  a stranger listening at the kitchen door (2026-12-05). The lean is back
+ *  for unsure answers only: someone far away is answered with confidence,
+ *  and keeps the grade they were given. */
 export function topGrade<G extends string>(
   answer: DecisionAnswer | undefined,
   order: readonly G[]
 ): G {
   const probs = answer?.probabilities ?? {};
-  let best = order[0];
-  for (const g of order) {
-    if ((probs[g] ?? 0) > (probs[best] ?? 0)) best = g;
+  const ranked = order
+    .map((g, idx) => ({ g, idx, p: probs[g] ?? 0 }))
+    .sort((x, y) => y.p - x.p || y.idx - x.idx);
+  const [best, second] = ranked;
+  if (!best || best.p <= 0) return order[0];
+  if (best.p >= PERCEPTION_UNSURE_BELOW || !second || second.p <= 0) {
+    return best.g;
   }
-  return best;
+  return best.idx > second.idx ? best.g : second.g;
+}
+
+// ==================== Unattended processes (design 2026-11-20 §5) ====================
+
+/**
+ * The duration bin to take: the most probable one, unless a SHORTER bin is
+ * within `nearGap` of it — then the shortest such. Coming back a little early
+ * costs one settlement that finds little changed; coming back late finds the
+ * pot burned through. Same lean as `leanedCheckLevel`, toward the cheaper
+ * mistake. Null when there is no answer.
+ */
+export function leanedShorterSeconds(
+  answer: DecisionAnswer | undefined,
+  nearGap: number
+): number | null {
+  const probs = answer?.probabilities ?? {};
+  const ranked = Object.entries(probs)
+    .map(([value, p]) => ({ seconds: Number(value), p }))
+    .filter((r) => Number.isFinite(r.seconds) && r.seconds > 0);
+  if (ranked.length === 0) {
+    const top = topChoice(answer);
+    const seconds = top ? Number(top.value) : Number.NaN;
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+  }
+  const best = ranked.reduce((a, b) => (b.p > a.p ? b : a));
+  const near = ranked.filter(
+    (r) => r.seconds <= best.seconds && best.p - r.p <= nearGap
+  );
+  return Math.min(...near.map((r) => r.seconds));
+}
+
+/**
+ * For every candidate item: is it left changing by itself, and how long until
+ * that change is worth noticing? An item whose answer is missing is absent
+ * from the map; null when the request failed altogether. Records when
+ * P(changing) reaches `DECISIONS_PROCESS_RECORD_MIN` (0.35): a missed record
+ * only leaves the world as frozen as it was, a spurious one costs one
+ * settlement that ends it.
+ */
+export async function decideProcesses(params: {
+  places: Array<{ id: string; name: string; setting?: string }>;
+  candidates: readonly ProcessCandidateInput[];
+  now: string;
+}): Promise<Map<string, ProcessJudgement> | null> {
+  const { candidates } = params;
+  if (candidates.length === 0) return new Map();
+  const questions: DecisionQuestion[] = [];
+  candidates.forEach((c, i) => {
+    questions.push(
+      {
+        type: "predicate",
+        name: `changing:${i}`,
+        instructions: `Item ${i} (${c.itemId}): left as it is now, with nobody touching it, will it go on changing by itself? ${UNATTENDED_PROCESS_MEANING}`,
+      },
+      {
+        type: "choice",
+        name: `next:${i}`,
+        instructions: `Item ${i} (${c.itemId}): if it goes on changing by itself, how long from now until it has changed enough to be worth noticing?`,
+        choices: DURATION_BINS_SECONDS.map((s) => ({
+          value: String(s),
+          description: durationLabel(s),
+        })),
+      }
+    );
+  });
+  if (questions.length > MAX_QUESTIONS_PER_REQUEST) return null;
+  const result = await decide({
+    operation: "decisions:processes",
+    input: { text: processInputs(params) },
+    questions,
+    cacheKey: "engine:processes",
+    // Each item is its own question pair; one refused duration (a thing
+    // judged not changing) must not void every other item's answer.
+    allowPartial: true,
+  });
+  if (!result.ok) return null;
+  const recordMin = thresholdEnv("DECISIONS_PROCESS_RECORD_MIN", 0.35);
+  const nearGap = thresholdEnv("DECISIONS_CHECK_NEAR_GAP", 0.1);
+  const out = new Map<string, ProcessJudgement>();
+  candidates.forEach((c, i) => {
+    const p = prob(result.answers, `changing:${i}`);
+    if (p === undefined) return;
+    if (p < recordMin) {
+      out.set(c.itemId, { changing: false, seconds: 0 });
+      return;
+    }
+    const seconds = leanedShorterSeconds(
+      result.answers.get(`next:${i}`),
+      nearGap
+    );
+    if (seconds === null) return;
+    out.set(c.itemId, { changing: true, seconds });
+  });
+  return out;
 }

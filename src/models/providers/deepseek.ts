@@ -141,7 +141,7 @@ type WireToolChoice =
  * guarantee the callers were written against. It was also measured, and it is
  * the wrong trade for a small model: across four 5-tick grayhaven runs with
  * thinking off, `deepseek-v4-flash` answered a tick whose endings were mostly
- * SPEECH — the case where the protocol wants a `speech: true` occurrence and no
+ * SPEECH — the case where the protocol then wanted a `speech: true` occurrence and no
  * ending entry — correctly 2 times in 5, submitting an empty resolution the
  * other 3 and taking two whole ticks down with it. `deepseek-v4-pro` was 2 for
  * 2 on the same shape. That is a reasoning failure on a two-branch rule, and it

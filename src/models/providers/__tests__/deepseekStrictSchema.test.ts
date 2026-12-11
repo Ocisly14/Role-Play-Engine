@@ -186,7 +186,7 @@ describe("stripNulls", () => {
         starting: [
           {
             actionId: "a1",
-            resolvedDurationTicks: null,
+            resolvedDurationSeconds: null,
             check: null,
             movement: { route: ["SCN_A"], vehicleId: null },
           },

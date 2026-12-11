@@ -19,10 +19,27 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 
+/** How long the work of a skill typically takes, in seconds: `default` and
+ *  `range` ("low-high") are seconds, `notes` says it in words. */
 export interface SkillDurationGuidance {
   default: number;
   range?: string;
   notes?: string;
+}
+
+function secondsLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${seconds / 60} min`;
+  return `${seconds / 3600} h`;
+}
+
+/** The guidance as the Engine and Decisions read it, units written out. */
+export function durationGuidanceLine(dg: SkillDurationGuidance): string {
+  const range = dg.range
+    ?.split("-")
+    .map((n) => secondsLabel(Number(n)))
+    .join(" to ");
+  return `Duration guidance: default ${secondsLabel(dg.default)}${range ? `, range ${range}` : ""}${dg.notes ? ` (${dg.notes})` : ""}`;
 }
 
 export interface SkillReference {
@@ -66,7 +83,7 @@ function parseSkillFile(
   const description =
     typeof frontmatter.description === "string" ? frontmatter.description : "";
   // Optional: a document may state how long its work typically takes, which
-  // grounds the Engine's authoritative resolvedDurationTicks.
+  // grounds the Engine's authoritative resolvedDurationSeconds.
   const durationGuidance = frontmatter.durationGuidance as
     | SkillDurationGuidance
     | undefined;
@@ -124,12 +141,8 @@ export function renderSkillGuidance(skillIdOrTitle: string): string | null {
   const ref = getSkillReference(skillIdOrTitle);
   if (!ref) return null;
   const lines = [`### ${ref.title}`, ref.description];
-  if (ref.durationGuidance) {
-    const dg = ref.durationGuidance;
-    lines.push(
-      `Duration guidance: default ${dg.default} min${dg.range ? `, range ${dg.range}` : ""}${dg.notes ? ` (${dg.notes})` : ""}`
-    );
-  }
+  if (ref.durationGuidance)
+    lines.push(durationGuidanceLine(ref.durationGuidance));
   if (ref.guidanceBody) lines.push(ref.guidanceBody);
   return lines.join("\n\n");
 }

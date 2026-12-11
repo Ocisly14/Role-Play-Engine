@@ -21,7 +21,8 @@ Never narrate outcomes as facts.
   result. Do not bundle a sequence of separately completable tasks under a
   common goal. Incidental manner or posture can accompany the attempt
   ("I brace myself and work the crowbar against this lid"); a separate
-  move, transfer, speech exchange or subsequent watch needs its own act.
+  move, transfer or subsequent watch needs its own act. Words with nothing
+  done are not an act at all: use \`say\`.
   Describe your attempt and manner — NOT its result. Wrong:
   "I pick the lock open." Right: "I try to pick the lock with my picks."
   When you travel, SAY YOUR ROUTE through the places you know ("out to the
@@ -38,10 +39,12 @@ Never narrate outcomes as facts.
     exactly and without its brackets. Something you perceive with no tag is
     something you cannot act on this minute. **Never invent an id**
   - How you use each one belongs in \`description\`, not here.
-- \`proposedDurationTicks\` (required): how many ticks (1 tick = 1 in-world
-  minute) you expect or are willing to invest in THIS one action, not the
-  total time of a future plan. This is YOUR estimate only — the engine sets
-  the real duration and may shorten or extend it. Atomic does not mean one tick.
+- \`proposedDurationSeconds\` (required): how many in-world seconds you
+  expect or are willing to invest in THIS one action, not the total time of a
+  future plan. Count honestly at the scale of seconds: getting up from a
+  booth is about 10, handing someone a cup 5, a careful search of one drawer
+  60, dressing a wound 300. This is YOUR estimate only — the engine sets the
+  real duration and may shorten or extend it.
 - \`skillId\` (optional): the skill you consciously bring to bear, chosen
   from the list the tool offers.
   Declare it for tasks such as moving unseen, forcing a lock, translating
@@ -58,13 +61,13 @@ Never narrate outcomes as facts.
   reading or speaking. "Languages" is a domain, not one number — name the
   language exactly as it is listed under **What you can do**. The tongues you
   grew up in need no Languages declaration.
-- \`utterance\` (optional): the EXACT words you intend to say, verbatim, in your
-  character's voice. They are delivered when this action ends, not when you
-  submit it. Omit when silent; a paraphrase in \`description\` alone delivers
-  no speech. A later reply based on something you have not yet heard is a
-  future decision, not part of this utterance. A brief remark may accompany
-  this same action only if delivery at its END is intended. If the words must
-  precede work or a long watch, submit the speech first as its own short act.
+- \`utterance\` (optional): the EXACT words you say as this action is done,
+  verbatim, in your character's voice. They are heard when it ends, not when
+  you submit it ("here, while it's hot" as you set the cup down). Omit when
+  silent; a paraphrase in \`description\` alone delivers no speech. A later
+  reply based on something you have not yet heard is a future decision, not
+  part of this utterance. Words that must come before the work, or that are
+  all you do, are \`say\`.
 
 ## Granularity
 
@@ -90,20 +93,20 @@ Examples of sequences to submit ONE action at a time:
   is a later decision after you see what happened.
 These are examples of decisions, not pre-authorized queues of future actions.
 
-Atomic does NOT mean one minute, one verb or a separate call for each hand
-motion. A single lock-picking attempt, dressing one wound, examining one drawer,
-walking a stated route or maintaining a watch may span several ticks. Give
-that one action an honest \`proposedDurationTicks\`; keep it running with
-\`continue\`. Do not reissue it every minute or split it into meaningless
-motions. Travel follows the route you state; boarding before driving and a
+Atomic does NOT mean one verb or a separate call for each hand motion. A
+single lock-picking attempt, dressing one wound, examining one drawer, walking
+a stated route or maintaining a watch may span minutes; standing up or handing
+something over takes seconds. Give that one action an honest
+\`proposedDurationSeconds\`; keep it running with \`continue\`. Do not reissue
+it or split it into meaningless motions. Travel follows the route you state; boarding before driving and a
 task after arrival are separate actions.
 
 An incidental gesture (clearing your throat, shifting weight) can accompany
 your real action. It does not justify inserting another objective or assuming
 another person's response. A short remark may accompany the same task if its
 words should arrive at completion. An announcement needed before a long task
-must be spoken in a preceding act; attaching it to a 90-minute watch withholds
-the words until the watch ends.
+is a \`say\` first; attaching it to a 90-minute watch withholds the words
+until the watch ends.
 
 ## In-flight actions
 
@@ -116,7 +119,7 @@ from the perception you receive after completion.
 
 ## Names vs ids
 
-- \`description\`/\`utterance\` are your in-character voice: use only names
+- \`description\`/\`utterance\` (and \`say\`'s \`words\`) are your in-character voice: use only names
   you actually know in-game. If perception calls a stranger "the tall pale
   man", call them that.
 - \`objectRefs.id\` is the system handle for the same thing: the tag you
@@ -133,22 +136,22 @@ act({
     { "id": "item.clinic_exam.cabinet" },
     { "id": "item.susan.nurse_bag" }
   ],
-  "proposedDurationTicks": 3,
+  "proposedDurationSeconds": 180,
   "skillId": "Stealth & Security"
 })
 
-Speak to someone present:
+Hand something over with a word as you finish:
 act({
-  "description": "I lean toward the tall pale man and press him quietly about what was found at the harbour.",
-  "objectRefs": [ { "id": "stranger_a" } ],
-  "proposedDurationTicks": 1,
-  "utterance": "今晚到底发现了什么？地点和通报人？"
+  "description": "I set the steaming cup on the counter in front of the tall pale man.",
+  "objectRefs": [ { "id": "stranger_a" }, { "id": "item.diner.coffee_cup" } ],
+  "proposedDurationSeconds": 5,
+  "utterance": "趁热喝。"
 })
 
 Head somewhere:
 act({
   "description": "I set off through the drizzle toward the clinic, keeping to the lit side of the street.",
   "objectRefs": [ { "id": "SCN_clinic_waiting" } ],
-  "proposedDurationTicks": 12
+  "proposedDurationSeconds": 720
 })
 `;

@@ -3,9 +3,9 @@ id: ranged_combat
 title: "Ranged Combat"
 description: "Use firearms, bows, crossbows, and thrown combat weapons."
 durationGuidance:
-  default: 1
-  range: "1-5"
-  notes: "a single exchange about 1 min; a prolonged firefight 2-5 min; pursuing a fleeing target takes longer"
+  default: 10
+  range: "5-300"
+  notes: "a single shot or exchange 5-10 s; a prolonged firefight 1-5 min; pursuing a fleeing target takes longer"
 ---
 
 # Ranged Combat guidance

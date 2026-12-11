@@ -33,7 +33,7 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
     cases: [
       {
         label: "Vance+Dolores｜点心柜里的蛋挞（container = pastry_case，×18）",
-        ticks: 8,
+        minutes: 8,
         scene: "堂座",
         actors: [
           {
@@ -56,7 +56,7 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
     cases: [
       {
         label: "Dolores｜打开收银机清点现金和赊账（container = cash_register）",
-        ticks: 14,
+        minutes: 14,
         scene: "堂座",
         actors: [
           {
@@ -75,7 +75,7 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
     cases: [
       {
         label: "Anita｜火柴（灶边）+ 老鱼刀（刀座里），用完放回原处",
-        ticks: 20,
+        minutes: 20,
         scene: "后厨",
         actors: [
           {
@@ -94,7 +94,7 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
     cases: [
       {
         label: "Dolores｜床头柜上的道具 + 把来信收进衣柜（放进容器）",
-        ticks: 14,
+        minutes: 14,
         scene: "蓝鸟餐馆·楼上住处",
         actors: [
           {
@@ -121,7 +121,7 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
       {
         label:
           "Dolores｜楼上读完一封信，再把信收进衣柜（无事件的结束 + 有结果的结束）",
-        ticks: 10,
+        minutes: 10,
         scene: "蓝鸟餐馆·楼上住处",
         actors: [
           {
@@ -133,7 +133,7 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
       {
         label:
           "Anita+Dolores｜后厨里问一句、答一句，然后各自干活（说话的结束）",
-        ticks: 8,
+        minutes: 8,
         scene: "蓝鸟餐馆·后厨",
         actors: [
           {
@@ -143,6 +143,50 @@ export const GRAYHAVEN_SETTING: SimScenario[] = [
           {
             npc: "npc_dolores_medeiros",
             goal: "在后厨照看炉灶上的汤锅。Anita 问你什么就简短答她，然后接着忙自己的。",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    // Unattended processes (design 2026-11-20). Run with DECISIONS_PROCESSES=on.
+    // Read in the record: after the minute the pot is left on a high flame,
+    // does a process for the pot appear (shadow log / `process_due` trigger),
+    // and when is it due; what does the process settlement write about the
+    // pot, and does a smell or sound reach upstairs, with which grades; what
+    // the actor upstairs does next. Case 2: once the flame is turned off, is
+    // the pot's process dropped in that same settlement's bookkeeping, with
+    // no empty check left behind?
+    id: "gh-setting-unattended",
+    group: "world",
+    title: "无人过程：锅开着大火没人管；关火后过程结束",
+    targetDefs: [],
+    cases: [
+      {
+        label:
+          "Anita｜汤锅烧开、调成大火，上楼歇着（过程记录 → 到点结算 → 气味上楼）",
+        minutes: 40,
+        scene: "蓝鸟餐馆·后厨",
+        actors: [
+          {
+            npc: "npc_anita_batra",
+            goal: "把灶上那锅汤烧开，火调到最大，然后上楼去，在楼上坐下歇一会儿，过一阵再下来。",
+          },
+        ],
+      },
+      {
+        label:
+          "Dolores+Anita｜Dolores 开火烧汤，Anita 随后把火关了（过程在关火时结束）",
+        minutes: 10,
+        scene: "蓝鸟餐馆·后厨",
+        actors: [
+          {
+            npc: "npc_dolores_medeiros",
+            goal: "把灶上那锅汤开大火烧着，然后去备菜台那头剥洋葱。",
+          },
+          {
+            npc: "npc_anita_batra",
+            goal: "在后厨收拾。看到 Dolores 把汤开了大火，等她走开就去把那个灶的火关掉——汤今晚不用烧。",
           },
         ],
       },

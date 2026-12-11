@@ -3,9 +3,9 @@
 The World Action Engine has two functions, and each is a session of its own:
 
 - **The start judgement** — one phase, the actions that START. It runs the
-  minute a command arrives, before any world time has passed on it: how long
+  instant a command arrives, before any world time has passed on it: how long
   the action should take, how hard it is, the route it follows. Code then
-  executes from that minute.
+  executes from that instant.
 - **The settlement** — five phases, in a fixed order: the actions that END,
   the changes to characters, the changes to items, the changes to places and
   passages, and the occurrences that record what anyone could perceive. It
@@ -48,7 +48,7 @@ semantic guarantee of every prose clause.
   to their owning phase and discard later phases. These implemented checks
   do not replace your own evidence and timing audit.
 
-A start judged in an earlier minute is not part of this draft at all: it is a
+A start judged in an earlier step is not part of this draft at all: it is a
 fact of the world by now, shown under Active Actions with the clock and the
 bar it was given, and nothing in a settlement revises it.
 
@@ -91,12 +91,12 @@ names the part of it this request owes.
   settlement.
 - A session never holds both: a start judgement lists no endings, and a
   settlement lists no starts. An action that ends was started in an earlier
-  minute's judgement.
+  step's judgement.
 - Ids under `stillRunning` need no entry and no occurrence merely to say they
   continue. Silence leaves them active. They may still be cited by a change or
   an occurrence when something perceptible or persistent actually came of them
-  this minute.
-- An id under `replaced` stops this minute because its actor issued a successor
+  in this step.
+- An id under `replaced` stops now because its actor issued a successor
   command. Account only for what was completed before the interruption. Do not
   emit a replacement marker; code already owns that relationship.
 - No id is answered in a phase that does not own it, and no phase invents an id
@@ -113,14 +113,14 @@ tool and its one array. What that array must hold depends on the phase.
 **Starts and occurrences are corrected by difference.** Code keeps every row
 of the refused array that passed on its own and shows them under "Kept by
 code". Under "Still owed" it lists exactly what is missing — the start entries
-not yet answered, or the (actionId, speech) coverage pairs no row satisfies —
+not yet answered, or the outcome actions no row cites yet —
 and under "Refused rows" the rows that failed.
 
-- Send only what is owed: entries for the owed ids, rows for the owed pairs,
+- Send only what is owed: entries for the owed ids, rows for the owed actions,
   and a rewrite of any refused row you want kept. Do not resend the kept rows.
 - Code appends what you send to the kept rows — an entry with a kept row's
-  actionId, or a row with a kept row's actionIds and speech flag, replaces
-  that row — and validates the merged array whole.
+  actionId replaces that entry; occurrence rows are appended, never replace a
+  kept one — and validates the merged array whole.
 - A refused row you leave out is dropped. A missing field is fixed on the row
   that is missing it, never by leaving the action out.
 - Every row you send is finished: real ids, real perceivers, complete prose.
@@ -132,8 +132,7 @@ and under "Refused rows" the rows that failed.
 - Fix or drop each element that was named. An element that should not have been
   sent at all is simply left out.
 - In starts and endings, every required action id keeps exactly one entry.
-  In occurrences, preserve every required `(actionId, speech)` pair: an action
-  that both spoke and produced an outcome needs separate speech and fact rows.
+  In occurrences, every outcome action keeps at least one row citing it.
   Change phases have no per-action row quota. Dropping required coverage does
   not fix an error about it.
 - The resubmission is judged whole; nothing from the rejected one is kept.
@@ -144,7 +143,7 @@ rejection here is never a reason to rewrite them.
 ## What every phase writes
 
 - Do not emit lifecycle status, progress, elapsed time or `nextWakeAt`.
-- `resolvedDurationTicks` belongs only on a non-movement starting action.
+- `resolvedDurationSeconds` belongs only on a non-movement starting action.
   Movement time comes from code.
 - Every persistent change names its `sourceActionId` and the applicable domain
   id. Emit only state that actually changed.

@@ -60,7 +60,7 @@ const cmd: ActionCommand = {
   issuedSceneId: "SCN_1",
   description: "I walk to the far room.",
   objectRefs: [],
-  proposedDurationTicks: 3,
+  proposedDurationSeconds: 180,
 };
 
 function makeContext(): EngineResolutionContext {
@@ -72,7 +72,7 @@ function makeContext(): EngineResolutionContext {
     tick: {
       tickId: "tick_1",
       tickStartTime: "1923-04-02T09:15:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
     },
     rules: {
       resolutionGuide: "src/engine/rules/world-action-resolution.md",
@@ -380,9 +380,9 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
   it("gives the two lifecycle phases their own worklist subset", () => {
     const endings = renderPhaseInstruction("endings", makeContext(), {});
     expect(endings).toContain('"ending"');
-    expect(endings).toContain('"endingWithUtterance"');
     expect(endings).toContain('"replaced"');
     expect(endings).not.toContain('"startingWithoutSkill"');
+    expect(endings).not.toContain('"startingWithUtterance"');
 
     const starts = renderPhaseInstruction("starts", makeContext(), {
       endings: [],
@@ -390,7 +390,8 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
     expect(starts).toContain('"starting": [\n  "action_c1"\n ]');
     expect(starts).toContain('"startingWithUtterance"');
     expect(starts).toContain('"startingWithoutSkill"');
-    expect(starts).not.toContain('"endingWithUtterance"');
+    expect(starts).not.toContain('"ending"');
+    expect(starts).not.toContain('"replaced"');
   });
 
   it("gives the downstream phases the action ids of this tick", () => {
@@ -410,8 +411,9 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
         id: "action_c9",
         status: "active",
         command: { ...cmd, commandId: "c9" },
-        progressMinutes: 2,
-        resolvedDurationTicks: 30,
+        submittedAt: cmd.issuedAt,
+        progressSeconds: 120,
+        durationSeconds: 1800,
       } as EngineResolutionContext["actions"]["activeActions"][number],
     ];
 
@@ -450,7 +452,7 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
   it("puts the starts obligations, with the proposed duration and declared skill, before the demand", () => {
     const text = renderPhaseInstruction("starts", makeContext(), {});
     expect(text).toContain("## Required start entries (1)");
-    expect(text).toContain('"proposedDurationTicks": 3');
+    expect(text).toContain('"proposedDurationSeconds": 180');
     expect(text).toContain('"hasUtterance": false');
     expect(text).toContain('"declaredSkillId": null');
     expect(text).toContain("An empty array is invalid.");
@@ -459,7 +461,7 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
 
   it("judges an utterance-bearing command by its attempt, not its sentence", () => {
     // Action before speech: a spoken command that declares a skill is told to
-    // clock the attempt and check it, never "resolvedDurationTicks must be 1".
+    // clock the attempt and check it, never "resolvedDurationSeconds must be 1".
     const ctx = makeContext();
     ctx.actions.newCommands = [
       {
@@ -478,11 +480,13 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
     const system = renderPhaseSystemPrompt("starts", BUDGET);
     expect(system).toContain("### Action before speech");
     expect(system).not.toContain(
-      "submit `resolvedDurationTicks: 1`; code owns"
+      "submit `resolvedDurationSeconds: 60`; code owns"
     );
   });
 
-  it("lists every (actionId, speech) pair the occurrences phase owes and withdraws the `[]` offer", () => {
+  it("lists every outcome the occurrences phase still owes, and withdraws the `[]` offer", () => {
+    // One obligation per outcome decision; a pure_speech ending owes no row —
+    // code delivered its words when they were said.
     const draft: AcceptedResolutionDraft = {
       endings: [
         { actionId: "action_x", mode: "outcome", outcome: "done" },
@@ -490,10 +494,14 @@ describe("renderPhaseInstruction — the accepted draft is read-only", () => {
       ],
     };
     const text = renderPhaseInstruction("occurrences", makeContext(), draft);
-    expect(text).toContain("## Required occurrence coverage (2 obligations)");
-    expect(text).toContain('"actionId": "action_x",\n  "speech": false');
-    expect(text).toContain('"actionId": "action_y",\n  "speech": true');
+    expect(text).toContain(
+      '## Required occurrence coverage (1 obligations)\n[\n {\n  "actionId": "action_x"\n }\n]'
+    );
+    expect(text).not.toContain('"speech"');
     expect(text).toContain("An empty array is invalid.");
+    expect(text).toContain(
+      "Never a row for anyone's words — code delivered them when they were said."
+    );
     expect(text).not.toContain("Nothing perceptible happened is `[]`");
   });
 
@@ -547,25 +555,33 @@ describe("phase rejections", () => {
     expect(text).toContain('"actionId": "action_c1"');
     // The proposed duration is put in front of the model, so a missing
     // duration is answered with a number rather than a deleted action.
-    expect(text).toContain('"proposedDurationTicks": 3');
+    expect(text).toContain('"proposedDurationSeconds": 180');
     expect(text).toContain("holding the missing required rows");
     expect(text).not.toContain("COMPLETE");
     expect(text).not.toContain("Use `[]`");
     expect(text).toContain("Nothing accepted in an earlier phase changes");
   });
 
-  it("shows the occurrences phase what it kept, what it refused and which pairs are still uncovered", () => {
+  it("shows the occurrences phase what it kept, what it refused and which outcomes are still uncovered", () => {
+    // The kept row covers action_x; action_z's outcome is still owed.
     const kept = {
       actionIds: ["action_x"],
-      speech: true,
       targetIds: ["npc_1"],
       perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
+      content: "The drawer slides shut.",
     };
-    const refused = { ...kept, speech: false, content: "placeholder" };
+    const refused = {
+      ...kept,
+      actionIds: ["action_z"],
+      content: "placeholder",
+    };
     const text = renderPhaseRejection("occurrences", errors, {
       context: makeContext(),
       draft: {
-        endings: [{ actionId: "action_x", mode: "outcome", outcome: "done" }],
+        endings: [
+          { actionId: "action_x", mode: "outcome", outcome: "done" },
+          { actionId: "action_z", mode: "outcome", outcome: "done too" },
+        ],
       },
       previousPayload: { occurrences: [kept, refused] },
       retained: [kept],
@@ -574,9 +590,9 @@ describe("phase rejections", () => {
     expect(text).toContain("## Kept by code (1 rows) — do NOT resend");
     expect(text).toContain("## Refused rows (1) — rewrite or drop");
     expect(text).toContain(
-      "## Still owed — send ONLY these (1 coverage pairs, plus any refused row you rewrite)"
+      '## Still owed — send ONLY these (1 obligations, plus any refused row you rewrite)\n[\n {\n  "actionId": "action_z"\n }\n]'
     );
-    expect(text).toContain('"actionId": "action_x",\n  "speech": false');
+    expect(text).not.toContain('"speech"');
     expect(text).not.toContain("COMPLETE");
     expect(text).not.toContain("`[]`");
   });
@@ -701,7 +717,6 @@ describe("renderContextSegments is phase-neutral", () => {
       "starting",
       "ending",
       "replaced",
-      "endingWithUtterance",
       "startingWithUtterance",
       "startingWithoutSkill",
       "stillRunning",
@@ -709,6 +724,11 @@ describe("renderContextSegments is phase-neutral", () => {
     ]) {
       expect(volatile).toContain(word);
     }
+    // Words are code's to deliver; the retired ending-side utterance list is gone.
+    expect(volatile).not.toContain("endingWithUtterance");
+    expect(volatile).toContain(
+      "Spoken words are never the Engine's to deliver: code delivers each `utterance` verbatim when it is said"
+    );
   });
 
   it("still splits world from minute at the cache boundary", () => {
@@ -765,7 +785,7 @@ const _signatures: {
 void _signatures;
 
 describe("recorded staged-run correction regressions", () => {
-  it("lists both delivery obligations for an outcome with an utterance", () => {
+  it("an outcome with an utterance owes one content row, never a row for its words", () => {
     const context = makeContext();
     context.actions.newCommands = [];
     context.actions.activeActions = [
@@ -774,8 +794,8 @@ describe("recorded staged-run correction regressions", () => {
         command: { ...cmd, utterance: "Hold still." },
         status: "active",
         submittedAt: cmd.issuedAt,
-        progressMinutes: 1,
-        resolvedDurationTicks: 1,
+        progressSeconds: 60,
+        durationSeconds: 60,
         nextWakeAt: context.tick.tickStartTime,
       },
     ];
@@ -789,16 +809,22 @@ describe("recorded staged-run correction regressions", () => {
       ],
     };
     const text = renderPhaseInstruction("occurrences", context, accepted);
-    expect(text).toContain('"actionId": "action_c1",\n  "speech": false');
-    expect(text).toContain('"actionId": "action_c1",\n  "speech": true');
+    expect(text).toContain(
+      '## Required occurrence coverage (1 obligations)\n[\n {\n  "actionId": "action_c1"\n }\n]'
+    );
+    expect(text).not.toContain('"speech"');
     expect(text).toContain("An empty array is invalid");
-    expect(text).toContain("BOTH flags");
+    expect(text).toContain(
+      "Never a row for anyone's words — code delivered them when they were said."
+    );
     const repair = renderPhaseRejection("occurrences", [], {
       context,
       draft: accepted,
       previousPayload: { occurrences: [] },
     });
-    expect(repair).toContain("Still owed — send ONLY these (2 coverage pairs)");
+    expect(repair).toContain(
+      '## Still owed — send ONLY these (1 obligations)\n[\n {\n  "actionId": "action_c1"\n }\n]'
+    );
     expect(repair).not.toContain("exactly once");
     expect(repair).not.toContain("Use `[]`");
     expect(repair).toContain("missing required rows");
@@ -810,13 +836,13 @@ describe("recorded staged-run correction regressions", () => {
       {
         ...cmd,
         description: 'I bandage her and say "hold still".',
-        proposedDurationTicks: 2,
+        proposedDurationSeconds: 120,
       },
     ];
     const text = renderPhaseInstruction("starts", context, {});
     expect(text).toContain('"hasUtterance": false');
-    expect(text).toContain('"proposedDurationTicks": 2');
-    expect(text).toContain("resolvedDurationTicks is REQUIRED");
+    expect(text).toContain('"proposedDurationSeconds": 120');
+    expect(text).toContain("resolvedDurationSeconds is REQUIRED");
     expect(text).toContain("never to avoid providing duration");
   });
 
@@ -827,7 +853,7 @@ describe("recorded staged-run correction regressions", () => {
     const previousPayload = {
       starting: [
         { actionId: "action_c1" },
-        { actionId: "action_c2", resolvedDurationTicks: 2 },
+        { actionId: "action_c2", resolvedDurationSeconds: 120 },
       ],
     };
     const text = renderPhaseRejection(

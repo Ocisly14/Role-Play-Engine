@@ -46,6 +46,7 @@ import type { RoleSimAgent, RoleSimDecision } from "../../src/roleSim/agent.js";
 import { LLMRoleSimAgent } from "../../src/roleSim/llmAgent.js";
 import { NpcActionController } from "../../src/roleSim/npcActionController.js";
 import { DynamicGameStateManager } from "../../src/state/DynamicGameState.js";
+import { addSeconds } from "../../src/state/gameClock.js";
 import type { Item } from "../../src/state/types.js";
 
 import type { NpcMemoryType } from "@prisma/client";
@@ -66,6 +67,10 @@ export interface StagedActor {
   npcId: string;
   /** Where this actor starts; default `StageSpec.sceneId`. */
   sceneId?: string;
+  /** Where inside that scene they start ("柜台后") — set through the same
+   *  `setCharacterSpot` a module seed uses, so a staged position is visible to
+   *  the Engine and the renderer from the first tick. */
+  spot?: string;
   /** Seeded as a `long_term_intent` memory — the production path a goal takes
    *  into the agent prompt (NpcActionController.loadLongTermIntent). */
   goal?: string;
@@ -106,10 +111,10 @@ export interface StageSpec {
     /** Attributed actor, when the trigger is someone's doing. */
     characterId?: string;
     type?: string;
-    /** Ticks to wait before the trigger lands (default 0 = tick 1). Give an
-     *  inertia case a delay so the NPC has actually started something by the
-     *  time the distraction arrives. */
-    afterTicks?: number;
+    /** Minutes to wait before the trigger lands (default 0 = at once). Give
+     *  an inertia case a delay so the NPC has actually started something by
+     *  the time the distraction arrives. */
+    afterMinutes?: number;
     /** Real state damage applied when the event lands (deltas negative for
      *  harm), expanded into scripted-event effects — the same path a module's
      *  own hazards take through the runner and applier. */
@@ -120,8 +125,9 @@ export interface StageSpec {
       conditions?: string[];
     };
   };
-  /** In-world minutes to run (one tick = one minute). */
-  ticks: number;
+  /** In-world minutes to run: the world steps from event to event until
+   *  its clock reaches start + minutes. */
+  minutes: number;
   /** Run the production start-of-session decide pass before tick 1.
    *  Default true; turn off for pure-reaction cases to save LLM calls. */
   bootstrap?: boolean;
@@ -142,7 +148,7 @@ export interface DecisionRecord {
   tool: RoleSimDecision["tool"];
   description?: string;
   objectRefs?: Array<{ kind: string; id: string }>;
-  proposedDurationTicks?: number;
+  proposedDurationSeconds?: number;
   skillId?: string;
   utterance?: string;
   reason?: string;
@@ -182,9 +188,10 @@ export interface TransitionRecord {
   actionId: string;
   from: string;
   to: string;
-  progressDeltaMinutes: number;
-  /** Engine-owned authoritative duration + why (never the actor's proposal). */
-  resolvedDurationTicks?: number;
+  progressDeltaSeconds: number;
+  /** Engine-owned authoritative duration in seconds + why (never the actor's
+   *  proposal). */
+  durationSeconds?: number;
   timingReason?: string;
   nextWakeAt?: string;
   reason?: string;
@@ -203,8 +210,11 @@ export interface OccurrenceRecord {
 }
 
 export interface TickRecord {
+  /** Step number, 1-based. */
   tick: number;
   gameDateTime: string;
+  /** Game seconds this step ran the world on. */
+  elapsedSeconds: number;
   /** True when this tick had a resolution trigger. An idle tick MUST show
    *  false and cost zero World Action Engine calls. */
   engineRan: boolean;
@@ -253,8 +263,8 @@ export interface SimObservation {
     actionId: string;
     status: string;
     description: string;
-    progressMinutes: number;
-    resolvedDurationTicks?: number;
+    progressSeconds: number;
+    durationSeconds?: number;
   }>;
   /** Failures the controller swallows (renderer returned null, command
    *  rejected) — otherwise they reach the reader as "the agent chose not to
@@ -488,6 +498,7 @@ export async function runStagedCase(
       type: "scene",
       sceneId: actorScene,
     });
+    if (actor.spot) dgsm.setCharacterSpot(actor.npcId, actor.spot);
 
     if (typeof actor.hp === "number") {
       dgsm.setCharacterField(actor.npcId, "hp", actor.hp);
@@ -663,8 +674,9 @@ export async function runStagedCase(
         characterId: stage.actors[0].npcId,
         expectedAlive: true,
       },
-      ...(stage.openingEvent.afterTicks
-        ? { fireDelayTicks: stage.openingEvent.afterTicks }
+      // Scripted-event delays count minutes.
+      ...(stage.openingEvent.afterMinutes
+        ? { fireDelayTicks: stage.openingEvent.afterMinutes }
         : {}),
       onComplete,
     });
@@ -675,11 +687,40 @@ export async function runStagedCase(
   // when) a tick carries an action resolution trigger.
   let currentTick = 0;
 
+  // Illumination of every scene a staged actor stands in, as the sun
+  // subsystem's aggregate left it after the flush. Reported only when it
+  // moves, as a synthetic `env.illumination` scene change: a smashed lamp
+  // shows up as the item's isLightSource flip AND as what that did (or did
+  // not do) to the room's light.
+  const lastIllumination = new Map<string, number>();
+  const illuminationChanges = (): Array<{
+    kind: string;
+    description: string;
+  }> => {
+    const out: Array<{ kind: string; description: string }> = [];
+    const scenes = new Set<string>();
+    for (const actor of stage.actors) {
+      const pos = dgsm.getCharacterPosition(actor.npcId);
+      if (pos?.type === "scene") scenes.add(pos.sceneId);
+    }
+    for (const sceneId of scenes) {
+      const now = dgsm.getEnvironmentReading(sceneId).illumination;
+      const before = lastIllumination.get(sceneId);
+      lastIllumination.set(sceneId, now);
+      if (before !== undefined && before !== now) {
+        out.push({
+          kind: "env.illumination",
+          description: `${sceneId} ${before} → ${now}`,
+        });
+      }
+    }
+    return out;
+  };
+
   const realEngine = createTickEngine({
     dgsm,
     subsystemRegistry: createDefaultSubsystemRegistry(),
     scriptedEvents,
-    tickDurationMinutes: 1,
   });
 
   // Record what actually crossed the trust boundary. The command carries the
@@ -741,9 +782,9 @@ export async function runStagedCase(
         actionId: t.actionId,
         from: t.from,
         to: t.to,
-        progressDeltaMinutes: t.progressDeltaMinutes,
-        ...(t.resolvedDurationTicks !== undefined
-          ? { resolvedDurationTicks: t.resolvedDurationTicks }
+        progressDeltaSeconds: t.progressDeltaSeconds,
+        ...(t.durationSeconds !== undefined
+          ? { durationSeconds: t.durationSeconds }
           : {}),
         ...(t.timingReason ? { timingReason: t.timingReason } : {}),
         ...(t.nextWakeAt ? { nextWakeAt: t.nextWakeAt } : {}),
@@ -752,8 +793,8 @@ export async function runStagedCase(
       });
       log(
         `   [engine] ${t.actorId} ${t.from}→${t.to}${
-          t.resolvedDurationTicks !== undefined
-            ? ` dur=${t.resolvedDurationTicks}t (${t.timingReason ?? "?"})`
+          t.durationSeconds !== undefined
+            ? ` dur=${t.durationSeconds}s (${t.timingReason ?? "?"})`
             : ""
         }${judgement ? ` outcome=${judgement.outcome}` : ""}`
       );
@@ -792,6 +833,7 @@ export async function runStagedCase(
     observation.ticks.push({
       tick: currentTick,
       gameDateTime: dgsm.getGameDateTime(),
+      elapsedSeconds: report.elapsedSeconds,
       // A tick with no transitions and no occurrences had no resolution
       // trigger — the Engine was never called, which is the intended
       // behaviour and worth showing per tick.
@@ -814,8 +856,8 @@ export async function runStagedCase(
         impact: e.impact,
         description: e.description,
       })),
-      sceneChanges: report.stateChanges.flatMap(
-        (sc): Array<{ kind: string; description: string }> => {
+      sceneChanges: report.stateChanges
+        .flatMap((sc): Array<{ kind: string; description: string }> => {
           switch (sc.kind) {
             case "scene.addCondition":
               return [{ kind: sc.kind, description: sc.condition.description }];
@@ -837,7 +879,7 @@ export async function runStagedCase(
               return [
                 {
                   kind: sc.kind,
-                  description: `${sc.itemId}${whereNote(sc)}: ${
+                  description: `${sc.itemId}${whereNote(sc)}${lightNote(sc)}: ${
                     sc.description ?? sc.appendDescription ?? "updated"
                   }`,
                 },
@@ -881,11 +923,18 @@ export async function runStagedCase(
                   description: `${sc.connectionId} ${sc.blocked ? "blocked" : "unblocked"}: ${sc.reason}`,
                 },
               ];
+            case "character.spot":
+              return [
+                {
+                  kind: sc.kind,
+                  description: `${sc.characterId} → ${sc.spot || "(cleared)"}`,
+                },
+              ];
             default:
               return [];
           }
-        }
-      ),
+        })
+        .concat(illuminationChanges()),
       positionChanges: report.stateChanges
         .filter((sc) => sc.kind === "character.position")
         .map((sc) => {
@@ -951,20 +1000,31 @@ export async function runStagedCase(
                 kind: r.kind,
                 id: r.id,
               })),
-              proposedDurationTicks: decision.proposedDurationTicks,
+              proposedDurationSeconds: decision.proposedDurationSeconds,
               ...(decision.skillId ? { skillId: decision.skillId } : {}),
               ...(decision.utterance ? { utterance: decision.utterance } : {}),
+            }
+          : {}),
+        ...(decision.tool === "say"
+          ? {
+              objectRefs: decision.to.map((id) => ({ kind: "character", id })),
+              utterance: decision.words,
             }
           : {}),
         ...(decision.tool === "continue" && decision.reason
           ? { reason: decision.reason }
           : {}),
       });
+      if (decision.tool === "say") {
+        log(
+          `   [decide] ${ctx.npcId} say "${decision.words.slice(0, 60)}" to=${decision.to.join(",") || "-"}`
+        );
+      }
       if (decision.tool === "act") {
         log(
           `   [decide] ${ctx.npcId} act "${decision.description.slice(0, 60)}" refs=${
             decision.objectRefs.length
-          } ticks=${decision.proposedDurationTicks}${
+          } seconds=${decision.proposedDurationSeconds}${
             decision.skillId ? ` skill=${decision.skillId}` : ""
           }`
         );
@@ -1012,9 +1072,12 @@ export async function runStagedCase(
       log("   [bootstrap] initial decide pass");
       await controller.bootstrap();
     }
-    for (let i = 1; i <= stage.ticks; i++) {
+    const runUntil = addSeconds(dgsm.getGameDateTime(), stage.minutes * 60);
+    // A ceiling, not a budget: steps are as short as a second apart.
+    const maxSteps = stage.minutes * 60;
+    for (let i = 1; dgsm.getGameDateTime() < runUntil && i <= maxSteps; i++) {
       currentTick = i;
-      log(`   [tick ${i}/${stage.ticks}]`);
+      log(`   [step ${i} → ${engine.peekNextEventAt()} / ${runUntil}]`);
       await engine.tick();
     }
   } catch (err) {
@@ -1042,7 +1105,7 @@ export async function runStagedCase(
     dgsm.getScene(stage.sceneId)?.conditions ?? []
   ).map((c) => c.description);
   // An action still queued/active at the end means the agent decided but the
-  // Engine's resolvedDurationTicks outlasted the run — a different thing
+  // Engine's resolvedDurationSeconds outlasted the run — a different thing
   // entirely from the agent never acting.
   for (const actor of stage.actors) {
     for (const action of engine.getActorActions(actor.npcId)) {
@@ -1054,9 +1117,9 @@ export async function runStagedCase(
           description: action.command.description
             .replace(/\s+/g, " ")
             .slice(0, 120),
-          progressMinutes: action.progressMinutes,
-          ...(action.resolvedDurationTicks !== undefined
-            ? { resolvedDurationTicks: action.resolvedDurationTicks }
+          progressSeconds: action.progressSeconds,
+          ...(action.durationSeconds !== undefined
+            ? { durationSeconds: action.durationSeconds }
             : {}),
         });
       }
@@ -1069,6 +1132,15 @@ export async function runStagedCase(
 
 /** Where a change put a thing and how many — the part of an item change the
  *  setting design adds, printed so a run shows what the Engine wrote. */
+/** The two lighting numbers an item.set may carry — what sun.ts reads. */
+function lightNote(sc: { isLightSource?: boolean; lightLevel?: number }) {
+  const parts = [
+    sc.isLightSource !== undefined ? `isLightSource=${sc.isLightSource}` : "",
+    sc.lightLevel !== undefined ? `lightLevel=${sc.lightLevel}` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? ` {${parts.join(" ")}}` : "";
+}
+
 function whereNote(sc: {
   kind?: string;
   placement?: string;
@@ -1078,7 +1150,11 @@ function whereNote(sc: {
   const takenOut = sc.kind === "item.set" && sc.container === "";
   const parts = [
     sc.placement ? `@${sc.placement}` : "",
-    sc.container ? `in ${sc.container}` : takenOut ? "out of its container" : "",
+    sc.container
+      ? `in ${sc.container}`
+      : takenOut
+        ? "out of its container"
+        : "",
     sc.quantity !== undefined ? `×${sc.quantity}` : "",
   ].filter(Boolean);
   return parts.length > 0 ? ` [${parts.join(" ")}]` : "";

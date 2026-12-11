@@ -3,9 +3,9 @@ id: investigation
 title: "Investigation"
 description: "Notice, listen for, research, follow, and connect evidence or clues."
 durationGuidance:
-  default: 5
-  range: "1-120"
-  notes: "a glance across a room or an overheard fragment 1-3 min; a focused search of a desk or a fresh trail 5-10 min; a cold trail, a shadowing run, or a thorough archive trawl 30-120 min"
+  default: 300
+  range: "5-7200"
+  notes: "a glance across a room or an overheard fragment 5-30 s; a focused search of a desk or a fresh trail 5-10 min; a cold trail, a shadowing run, or a thorough archive trawl 30-120 min"
 ---
 
 # Investigation guidance

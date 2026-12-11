@@ -7,6 +7,8 @@ import { ActionStore, actionIdForCommand } from "../actionStore.js";
 import { CommandInbox } from "../commandInbox.js";
 import type { ActionCommand } from "../types.js";
 
+const NOW = "1923-04-02T09:15:00";
+
 function command(overrides: Partial<ActionCommand> = {}): ActionCommand {
   return {
     commandId: "cmd_1",
@@ -15,21 +17,30 @@ function command(overrides: Partial<ActionCommand> = {}): ActionCommand {
     issuedSceneId: "SCN_1",
     description: "I try the lock.",
     objectRefs: [{ kind: "item", id: "cabinet_lock" }],
-    proposedDurationTicks: 3,
+    proposedDurationSeconds: 180,
     ...overrides,
   };
 }
 
 describe("CommandInbox", () => {
+  it("holds a command back until its notBefore", () => {
+    const inbox = new CommandInbox();
+    inbox.add(command({ notBefore: "1923-04-02T09:16:00" }));
+    expect(inbox.earliestReady(NOW)).toBe("1923-04-02T09:16:00");
+    expect(inbox.drain(NOW)).toEqual([]);
+    expect(inbox.drain("1923-04-02T09:16:00")).toHaveLength(1);
+    expect(inbox.earliestReady(NOW)).toBeNull();
+  });
+
   it("keeps submit order and empties on drain", () => {
     const inbox = new CommandInbox();
     inbox.add(command({ commandId: "a" }));
     inbox.add(command({ commandId: "b" }));
 
-    const drained = inbox.drain();
+    const drained = inbox.drain(NOW);
     expect(drained.map((c) => c.commandId)).toEqual(["a", "b"]);
     expect(inbox.size).toBe(0);
-    expect(inbox.drain()).toEqual([]);
+    expect(inbox.drain(NOW)).toEqual([]);
   });
 
   it("ignores a duplicate commandId", () => {
@@ -37,7 +48,7 @@ describe("CommandInbox", () => {
     inbox.add(command({ description: "original" }));
     inbox.add(command({ description: "retry-with-drift" }));
 
-    const drained = inbox.drain();
+    const drained = inbox.drain(NOW);
     expect(drained).toHaveLength(1);
     expect(drained[0].description).toBe("original");
   });
@@ -58,7 +69,7 @@ describe("CommandInbox", () => {
     const restored = new CommandInbox();
     restored.rehydrate(JSON.parse(JSON.stringify(inbox.serialize())));
 
-    const [c] = restored.drain();
+    const [c] = restored.drain(NOW);
     // Same rollId, same roll — rehydration must never re-roll.
     expect(c.skillRoll).toEqual(roll);
   });
@@ -70,7 +81,7 @@ describe("ActionStore", () => {
     const action = store.createFromCommand(command(), "1923-04-02T09:15:00");
     expect(action.id).toBe(actionIdForCommand("cmd_1"));
     expect(action.status).toBe("queued");
-    expect(action.progressMinutes).toBe(0);
+    expect(action.progressSeconds).toBe(0);
   });
 
   it("is idempotent per commandId — a retry returns the same action", () => {
@@ -121,8 +132,8 @@ describe("ActionStore", () => {
     );
     action.status = "active";
     action.startedAt = "1923-04-02T09:16:00";
-    action.progressMinutes = 2;
-    action.resolvedDurationTicks = 5;
+    action.progressSeconds = 2;
+    action.durationSeconds = 300;
     action.nextWakeAt = "1923-04-02T09:21:00";
     action.runtime = { route: ["SCN_1", "SCN_2"] };
 

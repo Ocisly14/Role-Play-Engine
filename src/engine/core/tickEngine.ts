@@ -15,12 +15,19 @@ import type { CodeToolRegistry } from "../tools/codeTool.js";
 import type { WeatherJudgeFn } from "../weather/weatherEngine.js";
 import { Applier } from "./applier.js";
 import { EventBus } from "./eventBus.js";
+import type { EventSource } from "./nextEvent.js";
+import { OccurrenceHistory } from "./occurrenceHistory.js";
 import { ScriptedEventRunner } from "./scriptedEventRunner.js";
-import { type ResolveTickFn, TickOrchestrator } from "./tickOrchestrator.js";
+import {
+  type OrchestratorDeps,
+  type ResolveTickFn,
+  TickOrchestrator,
+} from "./tickOrchestrator.js";
 import type {
   CharacterAction,
   FeatureEvent,
   FeatureStateScope,
+  GameTime,
   TickReport,
   Unsubscribe,
 } from "./types.js";
@@ -36,8 +43,19 @@ export interface TickEngine {
   /** External interruption signal (actor died, scripted force-stop). The
    *  action is resolved by the Engine next tick — never silently dropped. */
   requestInterruption(actionId: string, reason: string): void;
+  /** Whether this action will be stopped at the next step's closing: its
+   *  actor decides once its ending is told, not before. Optional for test
+   *  doubles; absent reads as "no". */
+  isInterruptionPending?(actionId: string): boolean;
 
+  /** One step: start what was decided, then run the world to the next
+   *  thing that happens. */
   tick(): Promise<void>;
+  /** When the next step will run to, as things stand now. */
+  peekNextEventAt(): GameTime;
+  /** Something outside the engine that says when the world next needs a
+   *  step (the controller's character wakes). */
+  addEventSource(source: EventSource): Unsubscribe;
 
   on(ev: "actionCompleted", cb: (a: CharacterAction) => void): Unsubscribe;
   on(ev: "actionCancelled", cb: (a: CharacterAction) => void): Unsubscribe;
@@ -56,6 +74,9 @@ export interface TickEnginePersistedState {
   actionSchemaVersion: number;
   inbox: ActionCommand[];
   actions: EngineAction[];
+  /** The occurrences live actions may still need to be shown
+   *  (OccurrenceHistory). Absent in a snapshot taken with none. */
+  history?: unknown;
 }
 
 export interface CreateTickEngineOptions {
@@ -63,7 +84,6 @@ export interface CreateTickEngineOptions {
   scriptedEvents: ScriptedEvent[];
   /** Unified Subsystem registry. Required — drives all tick paths. */
   subsystemRegistry: SubsystemRegistry;
-  tickDurationMinutes: number;
   /** Deterministic code tools for the World Action Engine session. Defaults
    *  to the standard registry. */
   codeTools?: CodeToolRegistry;
@@ -71,6 +91,19 @@ export interface CreateTickEngineOptions {
   resolveTickFn?: ResolveTickFn;
   /** Test seam: replaces the weather engine LLM call. */
   weatherJudgeFn?: WeatherJudgeFn;
+  /** Test seam: replaces the Decisions unattended-process question. */
+  decideProcessesFn?: OrchestratorDeps["decideProcessesFn"];
+  /** Test seam: replaces the Decisions "did they move" gate of the spot
+   *  judgement. */
+  selectMovedFn?: OrchestratorDeps["selectMovedFn"];
+  /** Test seam: replaces the Decisions start judgement. */
+  decideStartsFn?: OrchestratorDeps["decideStartsFn"];
+  /** Test seam: replaces the spot judgement model call. */
+  judgeSpotsFn?: OrchestratorDeps["judgeSpotsFn"];
+  /** Test seam: replaces the Decisions perceivers of an onset or a line. */
+  decideSourcePerceiversFn?: OrchestratorDeps["decideSourcePerceiversFn"];
+  /** Test seam: replaces the Decisions premise check. */
+  decidePremisesFn?: OrchestratorDeps["decidePremisesFn"];
   persistedState?: TickEnginePersistedState;
   /** Language the World Action Engine writes its prose in ("zh" | "en" | …).
    *  Absent means English. Distinct from a module's `commonLanguage`, which
@@ -95,6 +128,7 @@ export function createTickEngine(opts: CreateTickEngineOptions): TickEngine {
   const inbox = new CommandInbox();
   const actionStore = new ActionStore();
   const codeTools = opts.codeTools ?? createDefaultCodeToolRegistry();
+  const history = OccurrenceHistory.hydrate(opts.persistedState?.history);
 
   if (opts.persistedState) {
     if (opts.persistedState.actionSchemaVersion !== ACTION_SCHEMA_VERSION) {
@@ -135,7 +169,13 @@ export function createTickEngine(opts: CreateTickEngineOptions): TickEngine {
     codeTools,
     resolveTickFn: opts.resolveTickFn,
     weatherJudgeFn: opts.weatherJudgeFn,
-    tickDurationMinutes: opts.tickDurationMinutes,
+    decideProcessesFn: opts.decideProcessesFn,
+    selectMovedFn: opts.selectMovedFn,
+    decideStartsFn: opts.decideStartsFn,
+    judgeSpotsFn: opts.judgeSpotsFn,
+    decideSourcePerceiversFn: opts.decideSourcePerceiversFn,
+    history,
+    decidePremisesFn: opts.decidePremisesFn,
     narrationLanguage: opts.narrationLanguage,
   });
 
@@ -175,6 +215,10 @@ export function createTickEngine(opts: CreateTickEngineOptions): TickEngine {
     getAction: (actionId) => actionStore.get(actionId),
     requestInterruption: (actionId, reason) =>
       orchestrator.requestInterruption(actionId, reason),
+    isInterruptionPending: (actionId) =>
+      orchestrator.isInterruptionPending(actionId),
+    peekNextEventAt: () => orchestrator.nextEvent().at,
+    addEventSource: (source) => orchestrator.addEventSource(source),
 
     async tick() {
       const report = await orchestrator.tick();
@@ -191,6 +235,7 @@ export function createTickEngine(opts: CreateTickEngineOptions): TickEngine {
         actionSchemaVersion: ACTION_SCHEMA_VERSION,
         inbox: inbox.serialize(),
         actions: actionStore.serialize(),
+        history: history.serialize(),
       };
     },
   };

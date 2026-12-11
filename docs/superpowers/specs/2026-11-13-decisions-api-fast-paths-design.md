@@ -87,7 +87,7 @@
 - 无论 `MODEL_PROVIDER` 配的是谁，都需要 `OPENAI_API_KEY`。
 - 用量记进 `tokenUsage`，operation 名：`decisions:wake-gate`、`decisions:starts`、`decisions:endings`、`decisions:phase-plan`、`decisions:perceivers`；`LLM_TRACE_DIR` 照样落盘。
 - 短超时（如 3s）。超时或报错一律视为「拿不准」，走 6.5 的退回路径，不让 tick 失败。
-- 稳定内容放在 `input` 前部以命中缓存（前缀 ≥1024 token），按 NPC 或引擎设 `prompt_cache_key`。~~引擎侧可复用 `renderContextSegments` 的稳定段，判断依据与 LLM 一致。~~ 已改：引擎侧每个请求只放回答其问题所需的内容，见 6.7。
+- ~~稳定内容放在 `input` 前部以命中缓存（前缀 ≥1024 token）~~ 实测（2026-12-05）不成立：Decisions 把整个 `input` 当一个单位缓存，只有完全相同的输入才命中，开头相同或首段相同都读不到缓存；省钱只能靠同一份输入多问几题。按 NPC 或引擎设 `prompt_cache_key`。~~引擎侧可复用 `renderContextSegments` 的稳定段，判断依据与 LLM 一致。~~ 已改：引擎侧每个请求只放回答其问题所需的内容，见 6.7。
 - 题目说明（`instructions`）用英文，与引擎现有的英文规则一致；状态内容照常是中文。中文判断质量由影子模式的一致率来看。
 - 速率限制未公开：Decisions 请求单独限流（`DECISIONS_CONCURRENCY`）；被限流（429）视同拿不准，单独记日志，影子模式统计比例。
 

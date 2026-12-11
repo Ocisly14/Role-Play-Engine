@@ -54,6 +54,9 @@ export interface CharacterCondition {
     attackPenalty?: number;
   };
   expiresAt?: GameTime; // optional auto-expiry (not enforced by Applier — features check)
+  /** What a stranger calls them while this condition lasts ("浑身湿透的
+   *  男人"), over their profile `epithet`; gone with the condition. */
+  epithet?: string;
 }
 
 export interface SceneCondition {
@@ -258,6 +261,8 @@ export type StateChange =
       kind: "character.appearance";
       characterId: string;
       appearance: string;
+      /** The profile `epithet` that goes with it, when one was written. */
+      epithet?: string;
     }
   // ── Resolver-emitted variants (flattened from resolver schemaTypes) ──
   | {
@@ -350,6 +355,8 @@ export interface DamageReport {
 
 export interface TickReport {
   gameDateTime: GameDateTime;
+  /** Seconds this step advanced the clock: the time to the event it ran to. */
+  elapsedSeconds: number;
   /** Action lifecycle changes this tick (plan Phase 8). The authoritative
    *  record; `commits`/`cancellations` below are derived views kept for the
    *  migration window (event emitter, renderer) until Phase 9 consumers

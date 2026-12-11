@@ -522,9 +522,9 @@ describe("the player's friend log", () => {
   // The one line of the closing that differs for a delegated player: it names
   // the terminal tools, and only they hold `askFriend`.
   const NPC_CALL_LINE =
-    "Call one tool now — `act` or `continue`, plus any `writeMemory`\nworth keeping from what you just perceived.";
+    "Call one tool now — `act`, `say` or `continue`, plus any\n`writeMemory` worth keeping from what you just perceived.";
   const DELEGATED_CALL_LINE =
-    "Call one tool now — `act`, `continue` or `askFriend`, plus any\n`writeMemory` worth keeping from what you just perceived.";
+    "Call one tool now — `act`, `say`, `continue` or `askFriend`, plus\nany `writeMemory` worth keeping from what you just perceived.";
   const asNpcClosing = (text: string) =>
     text.replace(DELEGATED_CALL_LINE, NPC_CALL_LINE);
 

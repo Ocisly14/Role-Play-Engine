@@ -68,3 +68,9 @@ A connection id identifies one exact passage, not a whole place.
 Finding a concealed passage is not a change here. It is an occurrence the
 finder perceives, naming the place it leads to — their own knowledge. Do not
 lay a passage open for everyone merely because one character found it.
+
+## Unattended processes
+
+An unattended process is a thing that goes on changing by itself with time while nobody tends it — a pot on a lit burner, bread in a hot oven, a bath filling from an open tap, a candle burning down. Merely being in a state — a lamp that is on, a door that stands open — is not one.
+
+A due unattended process (listed under `Unattended Processes`, id `PROC_…`) is settled as what the time since its `untouchedSince` did to that thing, written as the state it is in now ("the soup has boiled dry; a black crust has formed on the bottom of the pot"), never as something a person did. It may reach beyond the thing — smoke or fire in the place is a scene condition, harm to another item is that item's change, harm to a person is that person's change — each sourced to the process id. If nothing worth recording has come of it yet, it changes nothing.

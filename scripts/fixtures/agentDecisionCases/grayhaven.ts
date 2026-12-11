@@ -20,6 +20,9 @@
 // 布景与道具（grayhavenSetting.ts，蓝鸟餐馆 v3 demo）：
 //   玻璃点心柜里的蛋挞 / 收银机抽屉 / 后厨火柴与鱼刀 / 楼上床头与衣柜
 //
+// 空间（grayhavenSpace.ts，蓝鸟餐馆）：
+//   spot 改写 / 桌下与柜台后的遮挡 / 打碎唯一光源 / 隔着传菜窗口和楼梯听
+//
 // 技能层（grayhavenSkill*.ts，每域一景三人设：老手/无训练硬上/情境召唤）：
 //   荒野 Survival & Navigation / Watercraft Operation / Occult
 //   专业 Medicine / Knowledge & Craft / Science & Nature
@@ -32,11 +35,12 @@
 // objective record for a human to read. Goals become `long_term_intent`
 // memories, the production path.
 
-import type { SimScenario } from "./types.js";
 import { GRAYHAVEN_SETTING } from "./grayhavenSetting.js";
 import { GRAYHAVEN_SKILL_PRO } from "./grayhavenSkillPro.js";
 import { GRAYHAVEN_SKILL_SHADOW } from "./grayhavenSkillShadow.js";
 import { GRAYHAVEN_SKILL_WILD } from "./grayhavenSkillWild.js";
+import { GRAYHAVEN_SPACE } from "./grayhavenSpace.js";
+import type { SimScenario } from "./types.js";
 
 /** The 14 Grayhaven residents, for --list and --full generation. */
 export const GRAYHAVEN_ROSTER: Array<{ id: string; note: string }> = [
@@ -68,7 +72,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "Tommy+Denny｜顶层场景可站立/感知/结伴移动",
-        ticks: 6,
+        minutes: 6,
         scene: "主街北口",
         actors: [
           {
@@ -91,7 +95,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "Dolores｜室内→街面节点→另一栋楼",
-        ticks: 6,
+        minutes: 6,
         scene: "堂座",
         actors: [
           {
@@ -110,7 +114,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "Marisol｜彻查收银台（duplicate_bills 藏在店堂）",
-        ticks: 7,
+        minutes: 7,
         scene: "兼邮局·店堂",
         actors: [
           {
@@ -128,10 +132,10 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     targetDefs: ["Repair & Engineering"],
     cases: [
       {
-        // 4 tick 故意小于修理的默认时长：观察点是 Engine 给这单活定出
-        // resolvedDurationTicks，动作以"仍在途"收尾即是预期记录。
+        // 4 分钟故意小于修理的默认时长：观察点是 Engine 给这单活定出
+        // resolvedDurationSeconds，动作以"仍在途"收尾即是预期记录。
         label: "Dev｜Repair & Engineering（无 legacy 兜底）",
-        ticks: 4,
+        minutes: 4,
         scene: "店堂工作台",
         actors: [
           {
@@ -150,7 +154,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "Vance+Dolores｜互不相识（stranger_a 引用）",
-        ticks: 7,
+        minutes: 7,
         scene: "堂座",
         actors: [
           {
@@ -182,7 +186,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
         //      Frank 的 position 全程钉在驾驶室
         //   4. 到场后下车走向中转棚——车留在旅馆前院，路人可见可指
         label: "Frank｜上车→说路线→驾车 5 分钟→到场下车",
-        ticks: 12,
+        minutes: 12,
         scene: "霍尔特家院门",
         actors: [
           {
@@ -201,7 +205,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "Earl｜opening event 走 scripted-event 路径",
-        ticks: 4,
+        minutes: 4,
         scene: "Earl 的小屋",
         actors: [
           {
@@ -231,7 +235,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
         // 让摘要稳定显示 SAN 变化和 condition；若恰好掷出 1，可从专用脚本
         // 自动保存的原始 Engine 输出核对 sanityChecks 确实已经声明。
         label: "Earl｜检索台展开一份不可能存在的完整人生记录",
-        ticks: 8,
+        minutes: 8,
         scene: "雷德利站·档案室",
         actors: [
           {
@@ -253,7 +257,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
         // 铁门在模组里是 `blocked`（加载时进封锁表）。Earl 身上有私配的
         // 钥匙（角色卡物品 + secret 记忆），goal 里不提钥匙也不提锁。
         label: "Earl｜记完风向，想进塔里看一眼",
-        ticks: 8,
+        minutes: 8,
         scene: "灯塔崖",
         actors: [
           {
@@ -265,7 +269,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
       {
         // 没有钥匙：走到门口应被封锁拦下并被告知原因，之后怎么办是他的事。
         label: "Tommy｜一个人爬上灯塔崖，想进去看看",
-        ticks: 7,
+        minutes: 7,
         scene: "灯塔崖",
         actors: [
           {
@@ -288,7 +292,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
         // 以及结算上下文里的 Surroundings。开场事件只落在诊室；之后的
         // 响动都来自 Weaver 自己的行动，走正式的感知者判定。
         label: "Weaver｜消毒器烧干了；Susan 在护士台，Dev 在铺子里",
-        ticks: 6,
+        minutes: 6,
         scene: "诊所·诊室",
         actors: [
           {
@@ -315,6 +319,7 @@ export const GRAYHAVEN_SCENARIOS: SimScenario[] = [
     ],
   },
   ...GRAYHAVEN_SETTING,
+  ...GRAYHAVEN_SPACE,
   ...GRAYHAVEN_SKILL_WILD,
   ...GRAYHAVEN_SKILL_PRO,
   ...GRAYHAVEN_SKILL_SHADOW,

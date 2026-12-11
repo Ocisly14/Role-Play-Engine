@@ -1,9 +1,12 @@
 // Phase 7 validator: transition legality, first-resolution timing ownership,
-// speech rows versus ending entries, delta reference/invariant checks,
-// occurrence objectivity, and finalization (id assignment,
-// nextWakeAt computation, spoken lines carried in by code).
+// endings and the rows that cite them, delta reference/invariant checks,
+// occurrence objectivity, and finalization (id assignment, nextWakeAt
+// computation). Spoken words are not the settlement's: code delivers them
+// when they are said, so no row carries them.
 
 import { describe, expect, it } from "vitest";
+import { addSeconds } from "../../../state/gameClock.js";
+import { speechSeconds } from "../../actions/speechTime.js";
 import type { ActionCommand, EngineAction } from "../../actions/types.js";
 import {
   type EngineResolutionContext,
@@ -33,7 +36,7 @@ function command(overrides: Partial<ActionCommand> = {}): ActionCommand {
     issuedSceneId: "SCN_1",
     description: "I try the lock.",
     objectRefs: [],
-    proposedDurationTicks: 2,
+    proposedDurationSeconds: 120,
     ...overrides,
   };
 }
@@ -51,8 +54,8 @@ function activeAction(overrides: Partial<EngineAction> = {}): EngineAction {
     status: "active",
     submittedAt: "1923-04-02T09:00:00",
     startedAt: "1923-04-02T09:01:00",
-    progressMinutes: 5,
-    resolvedDurationTicks: 10,
+    progressSeconds: 300,
+    durationSeconds: 600,
     nextWakeAt: "1923-04-02T09:15:00",
     ...overrides,
   };
@@ -86,7 +89,7 @@ function makeContext(opts: {
     tick: {
       tickId: "tick_1",
       tickStartTime: "1923-04-02T09:15:00",
-      durationMinutes: 1,
+      durationSeconds: 60,
     },
     rules: {
       resolutionGuide: "src/engine/rules/world-action-resolution.md",
@@ -186,7 +189,7 @@ function makeContext(opts: {
 function start(overrides: Partial<RawActionStart> = {}): RawActionStart {
   return {
     actionId: ACTION_ID,
-    resolvedDurationTicks: 1,
+    resolvedDurationSeconds: 60,
     ...overrides,
   };
 }
@@ -198,7 +201,6 @@ function start(overrides: Partial<RawActionStart> = {}): RawActionStart {
 function occurrence(overrides: Partial<RawOccurrence> = {}): RawOccurrence {
   return {
     actionIds: ["action_live"],
-    speech: false,
     perceivers: [{ characterId: "npc_1", sight: "clear", hearing: "clear" }],
     content: "the latch gives",
     ...overrides,
@@ -317,7 +319,7 @@ describe("validateRawResolution — the three moments", () => {
       newCommands: [],
       activeActions: [
         activeAction(),
-        activeAction({ id: "action_due", progressMinutes: 10 }),
+        activeAction({ id: "action_due", progressSeconds: 600 }),
         activeAction({ id: "action_completed", status: "completed" }),
         activeAction({ id: "action_interrupted", status: "interrupted" }),
       ],
@@ -368,7 +370,7 @@ describe("validateRawResolution — the three moments", () => {
   it("still demands an answer for an action whose time is spent", () => {
     const due = makeContext({
       newCommands: [],
-      activeActions: [activeAction({ progressMinutes: 10 })],
+      activeActions: [activeAction({ progressSeconds: 600 })],
       triggerActionIds: ["action_live"],
     });
     expect(text(validateRawResolution({}, due))).toContain("was not answered");
@@ -385,7 +387,7 @@ describe("validateRawResolution — the three moments", () => {
       ended({}, { content: "I feel it give" }),
       makeContext({
         newCommands: [],
-        activeActions: [activeAction({ progressMinutes: 10 })],
+        activeActions: [activeAction({ progressSeconds: 600 })],
         triggerActionIds: ["action_live"],
       })
     );
@@ -400,7 +402,7 @@ describe("validateRawResolution — the three moments", () => {
     // happened, and re-issues the same action next minute.
     const context = makeContext({
       newCommands: [],
-      activeActions: [activeAction({ progressMinutes: 10 })],
+      activeActions: [activeAction({ progressSeconds: 600 })],
       triggerActionIds: ["action_live"],
     });
     const uncited = validateRawResolution({ ending: [end()] }, context);
@@ -421,24 +423,13 @@ describe("validateRawResolution — outcome, talk and the bar", () => {
   const runningContext = (overrides: Partial<EngineAction> = {}) =>
     makeContext({
       newCommands: [],
-      activeActions: [activeAction({ progressMinutes: 10, ...overrides })],
+      activeActions: [activeAction({ progressSeconds: 600, ...overrides })],
       triggerActionIds: ["action_live"],
     });
   /** The running action, but its command carries a spoken line. */
   const talking = (utterance = "你们哪边的，兄弟？") =>
     runningContext({
       command: command({ commandId: "live", actorId: "npc_2", utterance }),
-    });
-  const speechRow = (overrides: Partial<RawOccurrence> = {}): RawOccurrence =>
-    occurrence({
-      speech: true,
-      targetIds: ["npc_1"],
-      perceivers: [
-        { characterId: "npc_1", sight: "clear", hearing: "clear" },
-        { characterId: "npc_2", sight: "clear", hearing: "clear" },
-      ],
-      content: undefined,
-      ...overrides,
     });
 
   it("requires an outcome paragraph on every ending entry", () => {
@@ -465,193 +456,147 @@ describe("validateRawResolution — outcome, talk and the bar", () => {
     expect(errors).toEqual([]);
   });
 
-  it("answers a pure-speech ending with one speech row and no ending entry", () => {
-    // Talk is delivered, not judged. The row says who was addressed and who
-    // heard; code adds the words. There is nothing for an ending entry to say.
-    const errors = validateRawResolution(
-      { occurrences: [speechRow()] },
-      talking()
+  it("closes a pure-speech ending with a null outcome and no row", () => {
+    // Code delivered the words when they were said, so the settlement has
+    // nothing to add: the ending is still owed (the clock has to close the
+    // action), as an explicit null outcome, and nothing may cite it.
+    expect(text(validateRawResolution({}, talking()))).toContain(
+      "was not answered"
     );
-    expect(errors).toEqual([]);
+    expect(
+      validateRawResolution(
+        { ending: [end({ outcome: null })], occurrences: [] },
+        talking()
+      )
+    ).toEqual([]);
+    expect(
+      text(
+        validateRawResolution(
+          {
+            ending: [end({ outcome: null })],
+            occurrences: [occurrence({ content: "he asks which side" })],
+          },
+          talking()
+        )
+      )
+    ).toContain("no_change ending must not source an occurrence");
   });
 
-  it("refuses an ending entry whose only trace is the speech row", () => {
-    // Pure talk has no ending entry; a physical result has a speech:false
-    // row. An entry cited only by speech rows is neither. It used to be
-    // tolerated because a bare refusal once left the model no legal move
-    // (measured on DeepSeek); the refusal now names both moves.
-    const errors = validateRawResolution(
-      { ending: [end()], occurrences: [speechRow()] },
-      talking()
-    );
-    const all = text(errors);
-    expect(all).toContain(
-      "action:action_live only a speech row cites this ending"
-    );
-    expect(all).toContain('drop this "ending" entry');
-    expect(all).toContain("add a speech:false occurrence");
-    // One instruction, not a field-by-field review on top of it.
-    expect(errors).toHaveLength(1);
-  });
-
-  it("delivers one utterance per speech row", () => {
-    // Two speakers in one row: code places the row where the FIRST cited
-    // actor stands, so the second one's words land in the wrong room.
-    const second = activeAction({
-      id: "action_other",
-      command: command({
-        commandId: "other",
-        actorId: "npc_1",
-        utterance: "这边的。",
-      }),
-      progressMinutes: 10,
-    });
-    const ctx = makeContext({
-      newCommands: [],
-      activeActions: [
-        activeAction({
-          progressMinutes: 10,
-          command: command({
-            commandId: "live",
-            actorId: "npc_2",
-            utterance: "你们哪边的，兄弟？",
-          }),
-        }),
-        second,
-      ],
-      triggerActionIds: ["action_live", "action_other"],
-    });
-    const merged = validateRawResolution(
-      {
-        occurrences: [
-          speechRow({ actionIds: ["action_live", "action_other"] }),
-        ],
-      },
-      ctx
-    );
-    expect(text(merged)).toContain("a speech row delivers ONE utterance");
-    expect(text(merged)).toContain("cites 2 actions");
-
-    const split = validateRawResolution(
-      {
-        occurrences: [
-          speechRow({ actionIds: ["action_live"] }),
-          speechRow({ actionIds: ["action_other"], targetIds: ["npc_2"] }),
-        ],
-      },
-      ctx
-    );
-    expect(split).toEqual([]);
-  });
-
-  it("still requires the ending entry when hands did something besides talking", () => {
-    // A line spoken while a cup changes hands is two rows; the second one is
-    // what makes the ending an ending.
-    const both = [
-      speechRow(),
-      occurrence({ content: "the cup changes hands" }),
-    ];
-    const missing = validateRawResolution({ occurrences: both }, talking());
+  it("still requires an outcome and a content row when hands did something besides talking", () => {
+    // A line spoken while a cup changes hands: the words are code's, the cup
+    // is the Engine's. Nothing is written for the words; the cup needs both
+    // the ending and the row that cites it.
+    const cup = occurrence({ content: "the cup changes hands" });
+    const missing = validateRawResolution({ occurrences: [cup] }, talking());
     expect(text(missing)).toContain("was not answered");
-    expect(text(missing)).toContain("speech:true");
+
+    const uncited = validateRawResolution(
+      { ending: [end({ outcome: "the cup is in her hands" })] },
+      talking()
+    );
+    expect(text(uncited)).toContain("no occurrence cites this ending");
 
     const answered = validateRawResolution(
       {
         ending: [end({ outcome: "the cup is in her hands" })],
-        occurrences: both,
+        occurrences: [cup],
       },
       talking()
     );
     expect(answered).toEqual([]);
   });
 
-  it("refuses a speech row for an action that carries no words", () => {
-    const errors = validateRawResolution(
-      { occurrences: [speechRow()] },
-      runningContext()
+  it("a say command omits the duration; every other command writes one", () => {
+    // A say command is nothing but its words, and code clocks them. An act
+    // carrying words is clocked by what it does, however short.
+    const said = makeContext({
+      newCommands: [command({ utterance: "Hello.", say: true })],
+    });
+    const unclocked = {
+      starting: [start({ resolvedDurationSeconds: undefined })],
+    };
+    const clocked = { starting: [start({ resolvedDurationSeconds: 60 })] };
+    // null is what the strict schema has a say row write: the same as none.
+    const nulled = { starting: [start({ resolvedDurationSeconds: null })] };
+    expect(validateRawResolution(unclocked, said)).toEqual([]);
+    expect(validateRawResolution(nulled, said)).toEqual([]);
+    expect(text(validateRawResolution(clocked, said))).toContain(
+      "is a say command"
     );
-    expect(text(errors)).toContain("carries no utterance");
-    // And the ending is then unanswered, since the speech row does not count.
-    expect(text(errors)).toContain("was not answered");
-  });
-
-  it("refuses a speech row for an action that is not ending this tick", () => {
-    // Words are delivered when the action ends, and a queued action has not
-    // even begun.
-    const errors = validateRawResolution(
-      {
-        starting: [start()],
-        occurrences: [speechRow({ actionIds: [ACTION_ID] })],
-      },
-      makeContext({ newCommands: [command({ utterance: "喂。" })] })
-    );
-    expect(text(errors)).toContain("does not end this tick");
-    // The rejection says when the words WILL land and how to take the row
-    // back: the correction must omit the premature row from the complete
-    // resubmission rather than trying to patch it in place.
-    expect(text(errors)).toContain("endingWithUtterance");
-    expect(text(errors)).toContain("Leave this row out of the resubmission");
-  });
-
-  it("requires explicit duration for spoken and silent non-travel starts", () => {
-    for (const utterance of [undefined, "Hello."]) {
-      const context = makeContext({ newCommands: [command({ utterance })] });
-      const errors = validateRawResolution(
-        { starting: [start({ resolvedDurationTicks: undefined })] },
-        context
-      );
-      expect(text(errors)).toContain("needs resolvedDurationTicks");
-      expect(
-        validateRawResolution(
-          { starting: [start({ resolvedDurationTicks: 1 })] },
-          context
-        )
-      ).toEqual([]);
+    const spoken = makeContext({
+      newCommands: [command({ utterance: "Hello." })],
+    });
+    const silent = makeContext({ newCommands: [command()] });
+    for (const context of [spoken, silent]) {
+      for (const none of [unclocked, nulled]) {
+        expect(text(validateRawResolution(none, context))).toContain(
+          "needs resolvedDurationSeconds"
+        );
+      }
+      expect(validateRawResolution(clocked, context)).toEqual([]);
     }
   });
 
-  it("lists a starting action's utterance under startingWithUtterance, not endingWithUtterance", () => {
+  it("a say command takes no check but a learned tongue's, and no opposition", () => {
+    const checked = {
+      starting: [
+        start({
+          resolvedDurationSeconds: undefined,
+          check: { requiredLevel: "regular" },
+        }),
+      ],
+    };
+    const native = makeContext({
+      newCommands: [command({ utterance: "Hello.", say: true })],
+    });
+    expect(text(validateRawResolution(checked, native))).toContain(
+      "Drop check"
+    );
+    const learned = makeContext({
+      newCommands: [
+        command({
+          utterance: "Bonsoir.",
+          say: true,
+          declaredSkillId: "Languages",
+          declaredLanguage: "French",
+        }),
+      ],
+    });
+    expect(validateRawResolution(checked, learned)).toEqual([]);
+    expect(
+      text(
+        validateRawResolution(
+          {
+            starting: [
+              start({
+                resolvedDurationSeconds: undefined,
+                opposedBy: [{ characterId: "npc_2", skillId: "Investigation" }],
+              }),
+            ],
+          },
+          native
+        )
+      )
+    ).toContain("Drop opposedBy");
+  });
+
+  it("lists a starting action's utterance under startingWithUtterance", () => {
     const worklist = resolutionWorklist(
       makeContext({ newCommands: [command({ utterance: "喂。" })] })
     );
     expect(worklist.startingWithUtterance).toEqual([ACTION_ID]);
-    expect(worklist.endingWithUtterance).toEqual([]);
   });
 
-  it("requires targetIds on a speech row, and lets the list be empty for the room", () => {
-    const unaddressed = validateRawResolution(
-      { occurrences: [speechRow({ targetIds: undefined })] },
-      talking()
-    );
-    expect(text(unaddressed)).toContain("a speech row requires targetIds");
-
-    const toTheRoom = validateRawResolution(
-      { occurrences: [speechRow({ targetIds: [] })] },
-      talking()
-    );
-    expect(toTheRoom).toEqual([]);
-  });
-
-  it("requires content when the row is not speech, and not when it is", () => {
-    const silent = validateRawResolution(
-      ended({}, { content: undefined }),
-      runningContext()
-    );
-    expect(text(silent)).toContain("content is required when speech is false");
-
-    const spoken = validateRawResolution(
-      { occurrences: [speechRow({ content: "he asks it lightly, grinning" })] },
-      talking()
-    );
-    expect(spoken).toEqual([]);
-  });
-
-  it("requires the speech flag itself", () => {
-    const errors = validateRawResolution(
-      ended({}, { speech: undefined as unknown as boolean }),
-      runningContext()
-    );
-    expect(text(errors)).toContain("speech is required, true or false");
+  it("requires content on every occurrence row, words or not", () => {
+    // There are no speech rows: a row is always the Engine's paragraph, so
+    // an action that carried words gets no exemption.
+    for (const context of [runningContext(), talking()]) {
+      const errors = validateRawResolution(
+        ended({}, { content: undefined as unknown as string }),
+        context
+      );
+      expect(text(errors)).toContain("content is required");
+    }
   });
 
   it("accepts a bar for the skill the actor declared", () => {
@@ -756,7 +701,6 @@ describe("validateRawResolution — deltas and occurrences", () => {
         occurrences: [
           {
             actionIds: [ACTION_ID],
-            speech: false,
             targetIds: ["npc_nobody"],
             perceivers: [
               { characterId: "npc_ghost", sight: "clear", hearing: "clear" },
@@ -777,42 +721,44 @@ describe("validateRawResolution — deltas and occurrences", () => {
 });
 
 describe("finalizeResolution", () => {
-  it("clocks plain talk at one minute when the Engine wrote no clock, and keeps the Engine's clock when it wrote one", () => {
-    // Action before speech. Words are delivered when the action ends: plain
-    // talk the Engine left unclocked takes one minute (a line left to "take"
-    // three minutes is three minutes of nobody hearing it). But a command
-    // that speaks WHILE it does something is clocked by the attempt — an
-    // eight-minute clean-and-dress with a "hold still" used to be clamped to
-    // one minute and judged pure speech because it carried a sentence.
-    const spoken = makeContext({
-      newCommands: [command({ utterance: "喂。" })],
-    });
+  it("clocks a say command by how long its words take to say, and an act carrying words by the Engine's clock", () => {
+    // A say command takes as long as its words take to say (`speechSeconds`),
+    // not a whole minute. A command that speaks WHILE it does something is
+    // clocked by the attempt — an eight-minute clean-and-dress with a "hold
+    // still" used to be clamped and judged pure speech because it carried a
+    // sentence.
     const talk = finalizeResolution(
-      { starting: [start({ resolvedDurationTicks: undefined })] },
-      spoken
+      { starting: [start({ resolvedDurationSeconds: undefined })] },
+      makeContext({
+        newCommands: [command({ utterance: "喂。", say: true })],
+      })
     );
     const t = talk.resolution.transitions.find((x) => x.actionId === ACTION_ID);
-    expect(t?.resolvedDurationTicks).toBe(1);
-    expect(t?.timingReason).toBe("a spoken line takes one minute");
-    expect(t?.nextWakeAt).toBe("1923-04-02T09:16:00");
+    const said = speechSeconds("喂。");
+    expect(said).toBeLessThan(60);
+    expect(t?.durationSeconds).toBe(said);
+    expect(t?.timingReason).toBe(
+      "a spoken line takes as long as it takes to say"
+    );
+    expect(t?.nextWakeAt).toBe(addSeconds("1923-04-02T09:15:00", said));
     const attempt = finalizeResolution(
-      { starting: [start({ resolvedDurationTicks: 3 })] },
-      spoken
+      { starting: [start({ resolvedDurationSeconds: 180 })] },
+      makeContext({ newCommands: [command({ utterance: "喂。" })] })
     );
     const a = attempt.resolution.transitions.find(
       (x) => x.actionId === ACTION_ID
     );
-    expect(a?.resolvedDurationTicks).toBe(3);
+    expect(a?.durationSeconds).toBe(180);
     expect(a?.timingReason).toBeUndefined();
     // A silent action keeps the Engine's clock.
     const silent = finalizeResolution(
-      { starting: [start({ resolvedDurationTicks: 3 })] },
+      { starting: [start({ resolvedDurationSeconds: 180 })] },
       makeContext({ newCommands: [command()] })
     );
     expect(
       silent.resolution.transitions.find((x) => x.actionId === ACTION_ID)
-        ?.resolvedDurationTicks
-    ).toBe(3);
+        ?.durationSeconds
+    ).toBe(180);
   });
 
   // finalize no longer validates, drops or synthesizes anything: by the time
@@ -824,7 +770,7 @@ describe("finalizeResolution", () => {
       newCommands: [],
       activeActions: [
         activeAction({
-          progressMinutes: 10,
+          progressSeconds: 600,
           command: command({
             commandId: "live",
             actorId: "npc_2",
@@ -842,11 +788,10 @@ describe("finalizeResolution", () => {
     // doorway conversation rendered, for fifty minutes, as everyone in one
     // room, because the field was left blank and a blank read as "here".
     const raw: RawTickResolution = {
-      starting: [start({ resolvedDurationTicks: 1 })],
+      starting: [start({ resolvedDurationSeconds: 60 })],
       occurrences: [
         {
           actionIds: [ACTION_ID],
-          speech: false,
           perceivers: [
             { characterId: "npc_1", sight: "clear", hearing: "clear" },
           ],
@@ -861,56 +806,40 @@ describe("finalizeResolution", () => {
     ]);
   });
 
-  it("carries the actor's own words through verbatim on a speech row, ahead of the Engine's paragraph", () => {
-    // The words a character chose are the one part of a command that is
-    // already objective. Before this they were summarised by the Engine and
-    // then re-imagined by the renderer, and the actor's own diction reached
-    // nobody.
+  it("never carries a talking actor's words into a settlement row — only the Engine's paragraph", () => {
+    // Code delivered the line when it was said, as its own occurrence; a
+    // settlement row that repeated it would deliver it twice.
     const spoken = "Eh——你们哪边的，兄弟？";
     const raw: RawTickResolution = {
+      ending: [{ actionId: "action_live", outcome: "the cup is in her hands" }],
       occurrences: [
         occurrence({
-          speech: true,
           targetIds: ["npc_1"],
           perceivers: [
             { characterId: "npc_1", sight: "clear", hearing: "clear" },
             { characterId: "npc_2", sight: "clear", hearing: "clear" },
           ],
-          content: "he asks it lightly, grinning",
+          content: "he hands her the cup, grinning",
         }),
       ],
     };
     const { resolution } = finalizeResolution(raw, talkingContext(spoken));
     const [occ] = resolution.occurrences;
-    expect(occ.facts.map((f) => f.type)).toEqual(["utterance", "speech"]);
-    expect(occ.facts[0].content).toBe(spoken);
-    // The line points at whoever said it, and code knows that is a person.
-    expect(occ.facts[0].entityRefs).toEqual([
-      { kind: "character", id: "npc_2" },
-    ]);
-    expect(occ.facts[1].content).toContain("grinning");
+    expect(occ.facts.map((f) => f.type)).toEqual(["action_result"]);
+    expect(occ.facts[0].content).toBe("he hands her the cup, grinning");
+    expect(occ.facts.some((f) => f.content.includes(spoken))).toBe(false);
     expect(occ.participants).toEqual([
       { characterId: "npc_2", role: "actor" },
       { characterId: "npc_1", role: "target" },
     ]);
   });
 
-  it("closes a pure-speech action with no ending entry, and writes no reason", () => {
-    // The speech row ended it. The clock still has to close the action, so
-    // the transition is code's; what came of it is the words themselves,
-    // which the row delivers to everyone listed on it.
+  it("closes a pure-speech action from its null-outcome ending, with no reason and no row", () => {
+    // The words are already delivered; the clock still has to close the
+    // action, and there is nothing to say of it beyond them.
     const raw: RawTickResolution = {
-      occurrences: [
-        occurrence({
-          speech: true,
-          targetIds: [],
-          perceivers: [
-            { characterId: "npc_1", sight: "clear", hearing: "clear" },
-            { characterId: "npc_2", sight: "clear", hearing: "clear" },
-          ],
-          content: undefined,
-        }),
-      ],
+      ending: [{ actionId: "action_live", outcome: null }],
+      occurrences: [],
     };
     const { resolution } = finalizeResolution(raw, talkingContext("喂。"));
     expect(resolution.transitions).toEqual([
@@ -919,49 +848,10 @@ describe("finalizeResolution", () => {
         actorId: "npc_2",
         from: "active",
         to: "completed",
-        progressDeltaMinutes: 0,
+        progressDeltaSeconds: 0,
       },
     ]);
-    expect(resolution.occurrences[0].facts.map((f) => f.type)).toEqual([
-      "utterance",
-    ]);
-  });
-
-  it("grades the one speech row per listener instead of splitting it by degree", () => {
-    // One fact, two degrees: the one addressed makes out the words, the one
-    // behind the door hears only a raised voice. That used to be two rows —
-    // a speech row for the first and a `speech:false` paragraph for the
-    // second. Now it is one speech row, and the grade says how much of it
-    // each listener gets; the renderer degrades, the Engine does not split.
-    const spoken = "把手举起来。";
-    const raw: RawTickResolution = {
-      occurrences: [
-        occurrence({
-          speech: true,
-          targetIds: ["npc_1"],
-          perceivers: [
-            { characterId: "npc_1", sight: "clear", hearing: "clear" },
-            { characterId: "npc_2", sight: "none", hearing: "faint" },
-          ],
-          content: undefined,
-        }),
-      ],
-    };
-    expect(validateRawResolution(raw, talkingContext(spoken))).toEqual([]);
-    const { resolution } = finalizeResolution(raw, talkingContext(spoken));
-    expect(resolution.occurrences).toHaveLength(1);
-    const [only] = resolution.occurrences;
-    expect(only.facts.map((f) => f.type)).toEqual(["utterance"]);
-    expect(only.facts[0].content).toBe(spoken);
-    expect(only.sourceActionIds).toEqual(["action_live"]);
-    expect(only.perceivers).toEqual([
-      { characterId: "npc_1", sight: "clear", hearing: "clear" },
-      { characterId: "npc_2", sight: "none", hearing: "faint" },
-    ]);
-    expect(only.participants).toEqual([
-      { characterId: "npc_2", role: "actor" },
-      { characterId: "npc_1", role: "target" },
-    ]);
+    expect(resolution.occurrences).toEqual([]);
   });
 
   it("carries the ending's outcome as the transition reason", () => {
@@ -974,7 +864,7 @@ describe("finalizeResolution", () => {
       raw,
       makeContext({
         newCommands: [],
-        activeActions: [activeAction({ progressMinutes: 10 })],
+        activeActions: [activeAction({ progressSeconds: 600 })],
         triggerActionIds: ["action_live"],
       })
     );
@@ -988,12 +878,11 @@ describe("finalizeResolution", () => {
   it("derives the lifecycle and the wake time, and assigns ids", () => {
     const raw: RawTickResolution = {
       starting: [
-        start({ resolvedDurationTicks: 5, movement: { route: ["SCN_1"] } }),
+        start({ resolvedDurationSeconds: 300, movement: { route: ["SCN_1"] } }),
       ],
       occurrences: [
         {
           actionIds: [ACTION_ID],
-          speech: false,
           perceivers: [
             { characterId: "npc_2", sight: "partial", hearing: "muffled" },
             { characterId: "npc_1", sight: "clear", hearing: "clear" },
@@ -1008,7 +897,7 @@ describe("finalizeResolution", () => {
     // Engine, which never mentions a status at all.
     expect(t.to).toBe("active");
     expect(t.nextWakeAt).toBe("1923-04-02T09:20:00");
-    expect(t.progressDeltaMinutes).toBe(0);
+    expect(t.progressDeltaSeconds).toBe(0);
     expect(finalized.movementInits[ACTION_ID]).toEqual({
       route: ["SCN_1"],
     });
@@ -1037,7 +926,6 @@ describe("finalizeResolution", () => {
             occurrences: [
               {
                 actionIds: [ACTION_ID],
-                speech: false,
                 content: "the pick slips out",
                 ...over,
               } as never,
@@ -1107,7 +995,7 @@ describe("finalizeResolution", () => {
       triggerActionIds: [ACTION_ID, "action_live"],
     });
     const raw: RawTickResolution = {
-      starting: [start({ resolvedDurationTicks: 2 })],
+      starting: [start({ resolvedDurationSeconds: 120 })],
       ending: [
         { actionId: "action_live", outcome: "abandoned for a new undertaking" },
       ],
@@ -1129,7 +1017,7 @@ describe("finalizeResolution", () => {
       {
         starting: [
           start({
-            resolvedDurationTicks: undefined,
+            resolvedDurationSeconds: undefined,
             movement: {
               route: ["SCN_1"],
               passBlockedConnectionId: "connection.scn1.door",
@@ -1165,7 +1053,7 @@ describe("finalizeResolution", () => {
       {
         starting: [
           start({
-            resolvedDurationTicks: undefined,
+            resolvedDurationSeconds: undefined,
             check: { requiredLevel: "hard" },
             movement: {
               route: ["SCN_2"],
@@ -1235,7 +1123,7 @@ describe("finalizeResolution", () => {
           {
             starting: [
               start({
-                resolvedDurationTicks: undefined,
+                resolvedDurationSeconds: undefined,
                 movement: { route, passBlockedConnectionId },
               }),
             ],
@@ -1443,22 +1331,12 @@ describe("operations are checked against the fields they advertise", () => {
     ).toContain("cannot put a character on a road");
   });
 
-  it("accepts a spot, and accepts the empty string as the clear", () => {
-    // Free text by design: whether "behind the counter" is a sensible place
-    // to be is a judgement in full context, which is the Engine's job.
-    expect(errorsFor({ kind: "spot", spot: "at the workbench" })).toBe("");
-    expect(errorsFor({ kind: "spot", spot: "" })).toBe("");
-  });
-
-  it("rejects a spot that is not a string", () => {
-    expect(errorsFor({ kind: "spot", spot: { at: "workbench" } })).toContain(
-      "spot requires a spot string"
-    );
-  });
-
-  it("rejects a spot long enough to crowd out the block it sits in", () => {
-    expect(errorsFor({ kind: "spot", spot: "a".repeat(500) })).toContain(
-      "it is a phrase, not a description"
+  it("refuses a spot: where someone stands is the spot judgement's alone", () => {
+    // The settlement's change plan skipped this phase for every walk, so a
+    // spot written here was a spot almost never written. Its one writer now
+    // runs after the settlement (engine/spot/spotJudgement.ts).
+    expect(errorsFor({ kind: "spot", spot: "at the workbench" })).toContain(
+      'unknown character operation kind "spot"'
     );
   });
 
@@ -1470,11 +1348,52 @@ describe("operations are checked against the fields they advertise", () => {
       errorsFor({
         kind: "setAppearance",
         appearance: "tall, the grey beard now shaved to stubble",
+        epithet: "the tall clean-shaven man",
       })
     ).toBe("");
-    expect(errorsFor({ kind: "setAppearance", appearance: "  " })).toContain(
-      "non-empty appearance string"
+    expect(
+      errorsFor({ kind: "setAppearance", appearance: "  ", epithet: "x" })
+    ).toContain("non-empty appearance string");
+  });
+
+  it("an appearance rewrite says what a stranger now calls them, never by name", () => {
+    // The epithet is the appearance at a glance: written with it, every time.
+    expect(
+      errorsFor({ kind: "setAppearance", appearance: "tall, beard shaved" })
+    ).toContain("non-empty epithet");
+    expect(
+      errorsFor({
+        kind: "setAppearance",
+        appearance: "tall, beard shaved",
+        epithet: "tall Marsh",
+      })
+    ).toContain("carries their name");
+    // A name is a word, not a substring: "marshland" is not "Marsh".
+    expect(
+      errorsFor({
+        kind: "setAppearance",
+        appearance: "tall, boots caked in mud",
+        epithet: "the tall man with marshland mud on his boots",
+      })
+    ).toBe("");
+  });
+
+  it("a condition may say what a stranger calls them while it lasts, or null", () => {
+    const condition = (epithet: unknown) => ({
+      kind: "addCondition",
+      condition: {
+        id: "bleeding",
+        description:
+          "bleeding heavily from the scalp; cannot see out of the left eye",
+        epithet,
+      },
+    });
+    expect(errorsFor(condition(null))).toBe("");
+    expect(errorsFor(condition("the man with blood down his face"))).toBe("");
+    expect(errorsFor(condition("bloodied Marsh"))).toContain(
+      "carries their name"
     );
+    expect(errorsFor(condition(7))).toContain("or null");
   });
 
   it("keeps character condition validation structural", () => {
@@ -1600,7 +1519,6 @@ describe("declared sanity checks", () => {
     over: Record<string, unknown> = {}
   ) => ({
     actionIds: [ACTION_ID],
-    speech: false,
     perceivers: [
       { characterId: "npc_1", sight: "clear", hearing: "clear" },
       { characterId: "npc_2", sight: "clear", hearing: "clear" },
@@ -1832,17 +1750,17 @@ describe("declared sanity checks", () => {
 });
 
 describe("bounds the schema no longer carries (strict subset)", () => {
-  it("rejects a zero or fractional resolvedDurationTicks on a start", () => {
-    for (const bad of [0, -2, 1.5]) {
+  it("rejects a start duration outside 5 seconds to seven days, or fractional", () => {
+    for (const bad of [0, -2, 4, 7.5, 604_801]) {
       const errors = validateRawResolution(
-        { starting: [start({ resolvedDurationTicks: bad })] },
+        { starting: [start({ resolvedDurationSeconds: bad })] },
         makeContext({})
       );
-      expect(text(errors)).toContain("at least 1");
+      expect(text(errors)).toContain("whole number of seconds, 5-604800");
     }
     expect(
       validateRawResolution(
-        { starting: [start({ resolvedDurationTicks: 1 })] },
+        { starting: [start({ resolvedDurationSeconds: 60 })] },
         makeContext({})
       )
     ).toEqual([]);
@@ -1944,7 +1862,7 @@ describe("the validator is a total function over model output", () => {
           check: "hard" as never,
           opposedBy: {} as never,
           movement: "SCN_1" as never,
-          resolvedDurationTicks: undefined,
+          resolvedDurationSeconds: undefined,
         }),
       ],
     });
@@ -1998,7 +1916,6 @@ describe("the validator is a total function over model output", () => {
       occurrences: [
         {
           actionIds: { 0: ACTION_ID },
-          speech: false,
           content: "the lock clicks",
           perceivers: { npc_1: "full" },
           targetIds: {},
@@ -2026,7 +1943,6 @@ describe("the validator is a total function over model output", () => {
       occurrences: [
         {
           actionIds: [ACTION_ID],
-          speech: false,
           content: "something moves in the dark",
           perceivers: [
             { characterId: "npc_1", sight: "clear", hearing: "clear" },
@@ -2054,19 +1970,22 @@ describe("the validator is a total function over model output", () => {
 });
 
 describe("movement time belongs to code", () => {
-  // The rules and the schema both say to omit `resolvedDurationTicks` on a
+  // The rules and the schema both say to omit `resolvedDurationSeconds` on a
   // movement action. The validator used to accept it anyway (the runtime
   // overrides it), which taught the model the sentence was optional.
-  it("rejects resolvedDurationTicks on a movement action", () => {
+  it("rejects resolvedDurationSeconds on a movement action", () => {
     const errors = validateRawResolution(
       {
         starting: [
-          start({ resolvedDurationTicks: 5, movement: { route: ["SCN_1"] } }),
+          start({
+            resolvedDurationSeconds: 300,
+            movement: { route: ["SCN_1"] },
+          }),
         ],
       },
       makeContext({})
     );
-    expect(text(errors)).toContain("must omit resolvedDurationTicks");
+    expect(text(errors)).toContain("must omit resolvedDurationSeconds");
   });
 
   it("accepts a movement action that leaves the clock to the route", () => {
@@ -2074,7 +1993,7 @@ describe("movement time belongs to code", () => {
       {
         starting: [
           start({
-            resolvedDurationTicks: undefined,
+            resolvedDurationSeconds: undefined,
             movement: { route: ["SCN_1"] },
           }),
         ],

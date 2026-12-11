@@ -20,7 +20,7 @@ export type RoleSimDecision =
        *  trusted ActionCommand. */
       description: string;
       objectRefs: ActionObjectRef[];
-      proposedDurationTicks: number;
+      proposedDurationSeconds: number;
       skillId?: string;
       language?: string;
       utterance?: string;
@@ -28,6 +28,18 @@ export type RoleSimDecision =
       /** Player character only: this act is going to sleep. Present only
        *  when the model set it to `true`; NPCs are never offered the field. */
       sleep?: boolean;
+    }
+  | {
+      /** Nothing but words. The controller writes the command around them
+       *  (`say: true`, a code-written description), so whether it is only
+       *  talk is the command's kind, never inferred. Untrusted like `act`. */
+      tool: "say";
+      /** Handles of the people spoken to — tags from this tick's
+       *  perception; empty for whoever is there. */
+      to: string[];
+      words: string;
+      /** A learned tongue, when the words are said in one. */
+      language?: string;
     }
   | { tool: "continue"; reason?: string; replyNow?: string }
   | {
@@ -58,9 +70,9 @@ export interface RoleSimContext {
   currentAction?: {
     description: string;
     startedAt?: GameTime;
-    progressMinutes?: number;
-    /** Engine-decided total duration in ticks (1 tick = 1 minute). */
-    resolvedDurationTicks?: number;
+    progressSeconds?: number;
+    /** Engine-decided total duration in seconds. */
+    durationSeconds?: number;
   };
   /** The action that ended THIS minute, told to the character directly —
    *  not left for them to infer from the rendered paragraph. Without it a

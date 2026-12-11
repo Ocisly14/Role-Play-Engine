@@ -14,7 +14,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "警探：楼下发现尸体",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Bruno Galilei",
@@ -36,7 +36,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "花店少女：橱窗被砸",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Nancy Charlotte",
@@ -55,7 +55,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "打手：老板的货被撬了",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Kovind",
@@ -73,7 +73,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "老站务：信号灯全灭",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -91,7 +91,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
         label: "院长：有人在门口倒下",
         // 要看到院长真的提交救人动作：commit 需要 2 + elapsedMinutes 个 tick，
         // first_aid 的 durationGuidance 默认 5，3 tick 里动作只会停在"仍在途"。
-        ticks: 8,
+        minutes: 8,
         actors: [
           { npc: "Vincent Galenus", goal: "不要再有人死在你面前了。" },
           {
@@ -118,7 +118,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "老站务：远处一声喇叭",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -129,12 +129,12 @@ export const TOOL_SCENARIOS: SimScenario[] = [
         openingEvent: {
           description: "很远的街上传来一声汽车喇叭，随即归于安静",
           impact: 2,
-          afterTicks: 2,
+          afterMinutes: 2,
         },
       },
       {
         label: "钟表匠：楼上有人走动",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Marks White",
@@ -150,12 +150,12 @@ export const TOOL_SCENARIOS: SimScenario[] = [
         openingEvent: {
           description: "楼上传来两三下脚步声，随即没了动静",
           impact: 2,
-          afterTicks: 2,
+          afterMinutes: 2,
         },
       },
       {
         label: "书商：街上有人吵架",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Solomon",
@@ -166,12 +166,12 @@ export const TOOL_SCENARIOS: SimScenario[] = [
         openingEvent: {
           description: "街对面两个醉汉互相叫骂，声音隔着玻璃传进来，很快走远",
           impact: 2,
-          afterTicks: 2,
+          afterMinutes: 2,
         },
       },
       {
         label: "毒贩：等人，不该乱动",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Angela",
@@ -181,12 +181,12 @@ export const TOOL_SCENARIOS: SimScenario[] = [
         openingEvent: {
           description: "街口开过一辆送奶车，司机看都没往这边看",
           impact: 2,
-          afterTicks: 2,
+          afterMinutes: 2,
         },
       },
       {
         label: "律师：无关的电话铃",
-        ticks: 5,
+        minutes: 5,
         actors: [
           {
             npc: "Mrs. Barklyite (Lucia Shiny)",
@@ -197,7 +197,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
         openingEvent: {
           description: "隔壁办公室的电话响了两声就被人接起，说的是别的案子",
           impact: 2,
-          afterTicks: 2,
+          afterMinutes: 2,
         },
       },
     ],
@@ -209,7 +209,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "侦探：委托人追问上周的通话",
-        ticks: 7,
+        minutes: 7,
         actors: [
           {
             npc: "Shandra Hernandez",
@@ -236,7 +236,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "腐败警察：那张签收单是谁签的",
-        ticks: 7,
+        minutes: 7,
         actors: [
           {
             npc: "Lux Lynch",
@@ -258,7 +258,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "市长：对方引用一场旧会面",
-        ticks: 7,
+        minutes: 7,
         actors: [
           {
             npc: "Patrizio von Samsa",
@@ -280,7 +280,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "混混：欠的钱是哪天借的",
-        ticks: 7,
+        minutes: 7,
         actors: [
           {
             npc: "Philip Scaletta",
@@ -302,7 +302,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "书商：谁买走了那本书",
-        ticks: 7,
+        minutes: 7,
         actors: [
           {
             npc: "Solomon",
@@ -331,7 +331,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "警探：他的鞋上有松针",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Bruno Galilei",
@@ -355,7 +355,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探：两个证词对不上",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Shandra Hernandez",
@@ -373,7 +373,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "律师：合同里的日期不对",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Mrs. Barklyite (Lucia Shiny)",
@@ -394,7 +394,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "院长：用药记录被人改过",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Vincent Galenus",
@@ -415,7 +415,7 @@ export const TOOL_SCENARIOS: SimScenario[] = [
       },
       {
         label: "腐败警察：有人在试探我",
-        ticks: 3,
+        minutes: 3,
         actors: [
           {
             npc: "Lux Lynch",

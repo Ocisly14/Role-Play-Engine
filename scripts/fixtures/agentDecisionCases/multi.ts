@@ -16,7 +16,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "收账现场来了担保人",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Kovind",
@@ -34,7 +34,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "盘问时上司在场",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Bruno Galilei",
@@ -52,7 +52,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "劝证人出庭，有人搅局",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Mrs. Barklyite (Lucia Shiny)",
@@ -70,7 +70,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "处置伤员，家属不让碰",
-        ticks: 6,
+        minutes: 6,
         // 原来没写 scene，舞台落在 Vincent 的药品管理室——刷卡进出、只有药架
         // 和冷藏柜，没有床可挡。走廊与病房区(SCN_1_SUB_5)有病床、推床和输液架，
         // 也是家属真能站进来的公共区域。
@@ -94,7 +94,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "一块石板两个买家",
-        ticks: 6,
+        minutes: 6,
         actors: [
           {
             npc: "Solomon",
@@ -121,7 +121,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "院长送伤员转院",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Vincent Galenus",
@@ -140,7 +140,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "打手护送交货",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Kovind",
@@ -154,7 +154,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探转移证人",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Shandra Hernandez",
@@ -168,7 +168,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "站务领客人去取件",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Haran Greenwood",
@@ -185,7 +185,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "搭档一起赶现场",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Bruno Galilei",
@@ -207,7 +207,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
     cases: [
       {
         label: "混混甩债主",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Philip Scaletta",
@@ -221,7 +221,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "毒贩觉出被盯梢",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Angela",
@@ -235,7 +235,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "猎人盯梢老对头",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Johnny",
@@ -249,7 +249,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "侦探盯市长",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Shandra Hernandez",
@@ -263,7 +263,7 @@ export const MULTI_SCENARIOS: SimScenario[] = [
       },
       {
         label: "警探追嫌疑人",
-        ticks: 10,
+        minutes: 10,
         actors: [
           {
             npc: "Bruno Galilei",

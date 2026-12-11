@@ -21,7 +21,7 @@ export const ENDING_MODE_MEANING: Readonly<Record<EndingMode, string>> = {
   outcome:
     "the action leaves a new objective result; a checked attempt always ends this way",
   pure_speech:
-    "an unchecked action that is only its words; code delivers the words verbatim",
+    "an unchecked action that is only its words; code delivered the words when they were said",
   no_change:
     "an unchecked action without words that leaves no new objective result",
 };
@@ -35,7 +35,7 @@ export function renderEndingModes(): string {
 
 /** How long an attempt takes when it speaks. */
 export const TALK_DURATION_RULE =
-  "Words alone take 1 minute; an action that also does something takes the minutes of what it does, whatever is said while doing it.";
+  "Words take as long as they take to say. A say command is nothing but its words and is heard the moment they have been said; any other command lasts the time of what it does, and its words are said as it is done — to speak first, the actor says it first.";
 
 /** What a travel route is. */
 export const STATED_ROUTE_RULE =
@@ -61,4 +61,17 @@ export const ITEM_CONTAINER_MEANING =
  *  finished action at its last picture — a letter "read line by line, still
  *  open in her hands" — and the actor took itself to be mid-task. */
 export const ENDED_ACTION_RULE =
-  'An action being ended is over this minute: its outcome, and any occurrence that shows it, say it as finished — what was done and the state it left — never a picture of it still under way ("she reads the letter to the last line; it is still open in her hand", not "she reads it line by line").';
+  'An action being ended is over now: its outcome, and any occurrence that shows it, say it as finished — what was done and the state it left — never a picture of it still under way ("she reads the letter to the last line; it is still open in her hand", not "she reads it line by line").';
+
+/** What an unattended process is (design:
+ *  docs/superpowers/specs/2026-11-20-unattended-processes-design.md §5.4).
+ *  Read by the Decisions question that records one and by the settlement
+ *  that checks one. A definition, never a rule for when to pick it. */
+export const UNATTENDED_PROCESS_MEANING =
+  "An unattended process is a thing that goes on changing by itself with time while nobody tends it — a pot on a lit burner, bread in a hot oven, a bath filling from an open tap, a candle burning down. Merely being in a state — a lamp that is on, a door that stands open — is not one.";
+
+/** How a due unattended process is settled. Without it the world froze a
+ *  thing at the last sentence anyone wrote about it: a pot left on a lit
+ *  burner was "still simmering" three hours later. */
+export const UNATTENDED_PROCESS_RULE =
+  "A due unattended process (listed under `Unattended Processes`, id `PROC_…`) is settled as what the time since its `untouchedSince` did to that thing, written as the state it is in now (\"the soup has boiled dry; a black crust has formed on the bottom of the pot\"), never as something a person did. It may reach beyond the thing — smoke or fire in the place is a scene condition, harm to another item is that item's change, harm to a person is that person's change — each sourced to the process id. If nothing worth recording has come of it yet, it changes nothing.";

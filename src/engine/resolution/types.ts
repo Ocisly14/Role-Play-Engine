@@ -126,6 +126,8 @@ export interface CharacterSnapshot {
   name: string;
   occupation?: string;
   appearance?: string;
+  /** What a stranger calls them at first sight (profile `epithet`). */
+  epithet?: string;
   alive: boolean;
   attributes: Record<string, number>;
   skills: Record<string, number>;
@@ -177,11 +179,37 @@ export type ResolutionTriggerReason =
   | "new_action"
   | "duration_reached"
   | "replacement"
-  | "interrupted";
+  | "interrupted"
+  /** An unattended process is due (or is looked at early because this
+   *  minute's settlement touches where it is): `actionIds` is empty and
+   *  `processIds` names them. */
+  | "process_due";
 
 export interface ResolutionTrigger {
   actionIds: string[];
   reason: ResolutionTriggerReason;
+  /** `process_due` only: the due processes' ids (`PROC_<itemId>`). */
+  processIds?: string[];
+}
+
+/** A due unattended process as the settlement reads it (design
+ *  2026-11-20 §6.2). What the thing is like now is its item's description;
+ *  the times say how long it has been left. */
+export interface UnattendedProcessSnapshot {
+  processId: string;
+  itemId: string;
+  itemName: string;
+  /** The place the thing is at (its carrier's place when carried). */
+  placeId?: string;
+  /** `scene:<placeId>` or the carrier's npc id. */
+  holder: string;
+  /** The last time a character's action changed it. */
+  untouchedSince: string;
+  /** Minutes from `untouchedSince` to this settlement's minute. */
+  untouchedMinutes: number;
+  lastCheckedAt?: string;
+  /** Its item's description now — the state the last settlement left. */
+  description?: string;
 }
 
 export interface WorldInvariant {
@@ -215,7 +243,8 @@ export interface EngineResolutionContext {
   tick: {
     tickId: string;
     tickStartTime: GameTime;
-    durationMinutes: number;
+    /** Seconds this step advances the clock (the time to the next event). */
+    durationSeconds: number;
   };
 
   rules: {
@@ -272,12 +301,20 @@ export interface EngineResolutionContext {
   actions: {
     newCommands: ActionCommand[];
     activeActions: EngineAction[];
+    /** Settlements only: per settling action, what touched it since it
+     *  started (its actor, the people and things its command names), oldest
+     *  first. The command was written from what the actor saw before these. */
+    sinceStarted?: Record<string, Array<{ at: GameTime; facts: string[] }>>;
   };
 
   events: {
     objectiveWorldEvents: ObjectiveWorldEvent[];
     deterministicResults: DeterministicResult[];
   };
+
+  /** Settlements only: the unattended processes this settlement looks at.
+   *  Absent or empty when none is due. */
+  processes?: UnattendedProcessSnapshot[];
 }
 
 // ==================== Errors ====================

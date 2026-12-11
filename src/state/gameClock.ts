@@ -53,6 +53,66 @@ export function addMinutes(dt: string, mins: number): string {
   return `${formatDateParts(nextDate)}T${pad2(hour)}:${pad2(minute)}:${pad2(parsed.second)}`;
 }
 
+const SECONDS_PER_DAY = 86_400;
+
+/** `dt` moved by a whole number of seconds (negative goes back). */
+export function addSeconds(dt: string, secs: number): string {
+  if (!Number.isInteger(secs)) {
+    throw new Error(`addSeconds expects an integer second delta, got ${secs}.`);
+  }
+  const total = toEpochSeconds(dt) + secs;
+  const day = floorDiv(total, SECONDS_PER_DAY);
+  const secondOfDay = mod(total, SECONDS_PER_DAY);
+  const date = civilFromDays(day);
+  const hour = Math.floor(secondOfDay / 3600);
+  const minute = Math.floor((secondOfDay % 3600) / 60);
+  const second = secondOfDay % 60;
+  return `${formatDateParts(date)}T${pad2(hour)}:${pad2(minute)}:${pad2(second)}`;
+}
+
+/** Seconds from `b` to `a` (a − b): negative when `a` is earlier. */
+export function diffSeconds(a: string, b: string): number {
+  return toEpochSeconds(a) - toEpochSeconds(b);
+}
+
+/** A span of seconds as a person would say it in a prompt: "40 s",
+ *  "12 min", "2 h 5 min". */
+export function formatSpanSeconds(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s} s`;
+  const minutes = Math.round(s / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+/** The earlier of two date-times. */
+export function earlierOf(a: string, b: string): string {
+  return diffSeconds(a, b) <= 0 ? a : b;
+}
+
+function toEpochSeconds(dt: string): number {
+  const p = parseIsoDateTime(dt);
+  return (
+    daysFromCivil(p.year, p.month, p.day) * SECONDS_PER_DAY +
+    p.hour * 3600 +
+    p.minute * 60 +
+    p.second
+  );
+}
+
+/** Whole minutes from `b` to `a` (a − b): negative when `a` is earlier. */
+export function diffMinutes(a: string, b: string): number {
+  const left = parseIsoDateTime(a);
+  const right = parseIsoDateTime(b);
+  const minutes = (p: typeof left): number =>
+    daysFromCivil(p.year, p.month, p.day) * MINUTES_PER_DAY +
+    p.hour * 60 +
+    p.minute;
+  return minutes(left) - minutes(right);
+}
+
 export function diffDays(a: string, b: string): number {
   const left = parseIsoDateOrDateTime(a);
   const right = parseIsoDateOrDateTime(b);

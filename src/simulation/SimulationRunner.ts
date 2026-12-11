@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import type { NpcMemoryType, PrismaClient } from "@prisma/client";
-import type { EngineAction } from "../engine/actions/types.js";
 import { resolveSkillValue } from "../engine/actions/skillRollService.js";
+import type { EngineAction } from "../engine/actions/types.js";
 import {
   type TickEngine,
   createTickEngine,
@@ -30,12 +30,18 @@ import {
 } from "../player/playerCommands.js";
 import type { PlayerPort } from "../player/playerPort.js";
 import {
+  PLAYER_RESPONSE_WINDOW_SECONDS,
+  followThroughVerdict,
+} from "../player/playerReactions.js";
+import {
   PLAYER_STATE_KEY,
   type PlayerMode,
   type PlayerPending,
+  type PlayerSpeed,
   type PlayerState,
   createPlayerState,
   hydratePlayerState,
+  isPlayerSpeed,
   isPlayerState,
   switchMode,
 } from "../player/playerState.js";
@@ -48,8 +54,11 @@ import { LLMRoleSimAgent } from "../roleSim/llmAgent.js";
 import { NpcActionController } from "../roleSim/npcActionController.js";
 import type { DynamicGameStateManager } from "../state/DynamicGameState.js";
 import {
+  addSeconds,
   datePart,
   diffDays,
+  diffSeconds,
+  earlierOf,
   makeDateTime,
   timePart,
 } from "../state/gameClock.js";
@@ -100,6 +109,19 @@ type PlayerCommandResult =
 /** The wake gate's held occurrences (design §6.1): saved so a restart never
  *  drops what a sleeping character has yet to perceive. */
 export const PENDING_DELIVERY_KEY = "_pendingDelivery";
+/** When each character next looks at the world of their own accord (the
+ *  controller's WakeSchedule): saved so a restart neither drops a wait for an
+ *  answer nor wakes everyone at once. */
+export const WAKE_SCHEDULE_KEY = "_wakeSchedule";
+
+/** The gap between follow-through ticks: none worth waiting for — a tick's
+ *  own model calls are the pace. */
+const FOLLOW_THROUGH_TICK_DELAY_MS = 1;
+/** Game seconds the player's command may stay unstarted (a start judgement
+ *  that keeps failing; each refusal waits REQUEUE_DELAY_SECONDS, 60) before
+ *  the world goes back to its own pace: two retries. Counted in game time,
+ *  not steps — steps can be a second apart. */
+const FOLLOW_THROUGH_MAX_UNSTARTED_SECONDS = 120;
 
 function alignToMinuteBoundary(timestampMs: number): number {
   const remainder = timestampMs % ONE_MINUTE_MS;
@@ -166,8 +188,23 @@ export class SimulationRunner {
   /** Held occurrences from a saved runtime, handed to the controller when it
    *  is built. */
   private pendingDeliveryState: unknown = undefined;
+  private wakeScheduleState: unknown = undefined;
   /** Why the runner is paused; null while it runs (and before it ever ran). */
   private pauseReason: PauseReason | null = null;
+  /** Speed clock: the player has just acted, and the world runs its ticks
+   *  back to back until something aimed at them lands — then stops
+   *  (`reaction`, speed set to 0) for their answer — or until their action
+   *  is over and the response window has passed with nothing, when it goes
+   *  back to the player's speed (at 0, it stops). Not saved: a loaded
+   *  session waits for the player. */
+  private followThrough = false;
+  /** Follow-through ticks the player's action has spent still queued. */
+  /** When the player's followed command was first seen still queued. */
+  private followThroughUnstartedSince: string | null = null;
+  /** When the player's action ended, during a follow-through; null while it
+   *  runs. The follow-through ends PLAYER_RESPONSE_WINDOW_SECONDS after it
+   *  if nothing aimed at the player lands. */
+  private followThroughQuietSince: string | null = null;
   /** The player's whole stream, for the view. The controller keeps its own,
    *  possibly compacted, copy for the prompts. */
   private playerPerceptions: PlayerView["perceptions"] = [];
@@ -244,11 +281,19 @@ export class SimulationRunner {
     // removed (Phase D). External weather snapshot will be reintroduced when
     // the renderer ships and exposes the environment read path. Until then,
     // status omits the field.
+    const running = this.state === "running";
     return {
       state: this.state,
       currentDateTime: gameState.gameDateTime,
       ticksExecuted: this.ticksExecuted,
       stopReason: this.stopReason,
+      ...(running && this.tickEngine
+        ? { nextEventAt: this.tickEngine.peekNextEventAt() }
+        : {}),
+      ...(this.playerState?.speed !== undefined
+        ? { speed: this.playerState.speed }
+        : {}),
+      ...(running && this.followThrough ? { followingThrough: true } : {}),
     };
   }
 
@@ -356,6 +401,8 @@ export class SimulationRunner {
     persistedTickEngineState?: ReturnType<TickEngine["serialize"]>;
     /** `gameState[PENDING_DELIVERY_KEY]` of the saved runtime. */
     persistedPendingDelivery?: unknown;
+    /** `gameState[WAKE_SCHEDULE_KEY]` of the saved runtime. */
+    persistedWakeSchedule?: unknown;
     /** `gameState[PLAYER_STATE_KEY]` of the saved runtime. Adopted only when
      *  it is a well-formed PlayerState. */
     persistedPlayerState?: unknown;
@@ -376,6 +423,9 @@ export class SimulationRunner {
     }
     if (params.persistedPendingDelivery !== undefined) {
       this.pendingDeliveryState = params.persistedPendingDelivery;
+    }
+    if (params.persistedWakeSchedule !== undefined) {
+      this.wakeScheduleState = params.persistedWakeSchedule;
     }
 
     if (params.persistedPlayerState !== undefined) {
@@ -436,6 +486,12 @@ export class SimulationRunner {
     } else if (this.pendingDeliveryState !== undefined) {
       gameState[PENDING_DELIVERY_KEY] = this.pendingDeliveryState;
     }
+    const wakeSchedule = this.npcController?.serializeWakeSchedule?.();
+    if (wakeSchedule !== undefined) {
+      gameState[WAKE_SCHEDULE_KEY] = wakeSchedule;
+    } else if (this.wakeScheduleState !== undefined) {
+      gameState[WAKE_SCHEDULE_KEY] = this.wakeScheduleState;
+    }
     await persistSimulationRuntime({
       prisma: this.prisma,
       sessionId: this.sessionId,
@@ -449,19 +505,46 @@ export class SimulationRunner {
     });
   }
 
+  /** The play page opened: the speed clock comes on, stopped. The world
+   *  does not start by itself — the player acts, or sets a speed. A decision
+   *  the old turn-taking left waiting is dropped: under the speed clock the
+   *  player acts whenever they like. */
   async enterManualPlay(): Promise<void> {
     const initial = this.requireLivePlayer();
-    if (initial.mode !== "manual" || initial.manualClock === "paused") return;
-    if (initial.manualClock === "running" && this.state !== "paused") return;
+    if (initial.mode !== "manual" || initial.speed !== undefined) return;
     await this.playerOp(async () => {
       const player = this.requireLivePlayer();
-      if (player.mode !== "manual" || player.manualClock === "paused") return;
+      if (player.mode !== "manual" || player.speed !== undefined) return;
       this.playerState = {
         ...player,
-        manualClock: "running",
+        speed: 0,
         pending: player.pending?.kind === "decision" ? null : player.pending,
       };
-      if (this.state === "paused") this.pauseReason = "player";
+    });
+  }
+
+  /** The play page's speed selector. 0 stops the world at the end of the
+   *  tick under way, a follow-through included; any other speed sets it
+   *  running at that many in-world minutes per real minute, unless it waits
+   *  on the player's answer or their death. */
+  async setPlayerSpeed(speed: PlayerSpeed): Promise<void> {
+    if (!isPlayerSpeed(speed)) throw new Error(`invalid speed: ${speed}`);
+    await this.playerOp(async () => {
+      const player = this.requireLivePlayer();
+      this.playerState = { ...player, speed };
+      if (speed === 0) {
+        this.followThrough = false;
+        if (this.state === "running" || this.state === "initializing") {
+          this.shouldPause = true;
+          this.pauseReason = "manual";
+        }
+        return;
+      }
+      if (this.state === "paused") {
+        if (this.pauseReason !== "dead") this.pauseReason = "player";
+        return;
+      }
+      this.rescheduleAfterOp();
     });
   }
 
@@ -469,8 +552,10 @@ export class SimulationRunner {
     if (this.state === "running" || this.state === "initializing") return;
     if (this.state === "stopped" || this.state === "completed") return;
 
-    if (this.playerState?.manualClock === "paused") {
-      this.playerState = { ...this.playerState, manualClock: "running" };
+    // ▶ from outside the play page on a stopped speed clock means the
+    // ordinary pace (a resume the player's own act caused is never idle).
+    if (this.playerState && this.clockIdle()) {
+      this.playerState = { ...this.playerState, speed: 1 };
     }
     this.state = "initializing";
     this.shouldStop = false;
@@ -494,8 +579,10 @@ export class SimulationRunner {
   }
 
   async pause(): Promise<void> {
-    if (this.playerState?.manualClock === "running") {
-      this.playerState = { ...this.playerState, manualClock: "paused" };
+    this.followThrough = false;
+    // Pausing from outside the play page stops its speed clock too.
+    if (this.playerState?.speed) {
+      this.playerState = { ...this.playerState, speed: 0 };
     }
     // Pressed while the world waits on the player: it now stays paused after
     // they answer, until someone resumes it.
@@ -615,7 +702,12 @@ export class SimulationRunner {
       this.playerState = null;
       this.playerPerceptions = [];
       this.playerStreamLoad = null;
-      if (this.pauseReason === "player" || this.pauseReason === "dead") {
+      this.followThrough = false;
+      if (
+        this.pauseReason === "player" ||
+        this.pauseReason === "dead" ||
+        this.pauseReason === "reaction"
+      ) {
         this.pauseReason = "manual";
       }
     }
@@ -673,15 +765,16 @@ export class SimulationRunner {
       currentAction: live
         ? {
             description: live.command.description,
-            progressMinutes: live.progressMinutes,
-            ...(live.resolvedDurationTicks !== undefined
-              ? { resolvedDurationTicks: live.resolvedDurationTicks }
+            progressSeconds: live.progressSeconds,
+            ...(live.durationSeconds !== undefined
+              ? { durationSeconds: live.durationSeconds }
               : {}),
           }
         : null,
       perceptions: this.playerPerceptions.slice(),
       paused: this.state === "paused",
       awaitingReaction: player.reactionWait !== undefined,
+      followingThrough: this.followThrough,
       options: this.getPlayerOptions() ?? { exits: [], mentions: [] },
       learnedLanguages: Object.keys(profile?.languages?.learned ?? {}),
       skillValues: Object.fromEntries(
@@ -729,10 +822,10 @@ export class SimulationRunner {
       const player = this.requireLivePlayer();
       if (player.mode !== "manual")
         throw new Error("commands are for manual mode");
-      if (player.manualClock && this.state !== "paused") {
-        return { ok: false, reason: "请先暂停时间再提交行动" };
-      }
-      if (!player.manualClock && player.dialogue.at(-1)?.status === "waiting") {
+      if (
+        player.speed === undefined &&
+        player.dialogue.at(-1)?.status === "waiting"
+      ) {
         return {
           ok: false,
           reason: "the current exchange is still waiting for a reply",
@@ -789,11 +882,16 @@ export class SimulationRunner {
         scope
       );
       if (!receipt.ok) return receipt;
-      const speechOnly = input.kind === "say" || (input.kind === "act" && !input.text.trim());
+      const speechOnly = built.rawArgs.say === true;
       const words = built.rawArgs.utterance;
-      const priorDialogue = player.dialogue.at(-1)?.status === "waiting"
-        ? player.dialogue.map((line) => line.status === "waiting" ? { ...line, status: "unspoken" as const } : line)
-        : player.dialogue;
+      const priorDialogue =
+        player.dialogue.at(-1)?.status === "waiting"
+          ? player.dialogue.map((line) =>
+              line.status === "waiting"
+                ? { ...line, status: "unspoken" as const }
+                : line
+            )
+          : player.dialogue;
       const dialogue =
         speechOnly && typeof words === "string" && !built.rawArgs.skillId
           ? [
@@ -814,7 +912,15 @@ export class SimulationRunner {
         dialogue,
         reactionWait: undefined,
       };
-      if (player.manualClock && this.state === "paused") this.pauseReason = "player";
+      if (player.speed !== undefined) {
+        // Followed through from the next tick boundary, whether the world
+        // was stopped or running at a speed.
+        this.followThrough = true;
+        this.followThroughUnstartedSince = null;
+        this.followThroughQuietSince = null;
+        if (this.state === "paused") this.pauseReason = "player";
+        else this.rescheduleAfterOp();
+      }
       return { ok: true, unknownHandles: built.unknownHandles };
     });
   }
@@ -932,8 +1038,20 @@ export class SimulationRunner {
   async continuePlayer(): Promise<void> {
     await this.playerOp(async () => {
       const current = this.requireLivePlayer();
-      if (current.mode === "manual" && current.manualClock && this.state === "paused") {
+      if (
+        current.mode === "manual" &&
+        current.speed !== undefined &&
+        this.state === "paused"
+      ) {
         this.pauseReason = "player";
+        // "Go on" with an action still playing out (or a response still
+        // owed) follows it through; with nothing in flight the world goes at
+        // the player's speed — at 0 it stays where it is.
+        this.followThrough =
+          this.livePlayerAction(current.characterId) !== undefined ||
+          current.reactionWait !== undefined;
+        this.followThroughUnstartedSince = null;
+        this.followThroughQuietSince = null;
       }
       const pending = current.pending;
       await this.resolvePlayer({ kind: "continue" }, pending);
@@ -1103,6 +1221,16 @@ export class SimulationRunner {
       await this.persistPerceptions();
       await this.saveRuntime();
 
+      if (
+        this.state === "paused" &&
+        this.pauseReason === "player" &&
+        this.playerState?.pending === null &&
+        this.clockIdle()
+      ) {
+        // Nothing waits on the player any more, and the speed clock is
+        // stopped with nothing to follow through: the world stays put.
+        this.pauseReason = "manual";
+      }
       resume =
         this.state === "paused" &&
         this.pauseReason === "player" &&
@@ -1126,8 +1254,12 @@ export class SimulationRunner {
   }
 
   private publicPlayerState(player: PlayerState): PlayerView["state"] {
-    const { met: _met, boardLinks: _links, reactionWait: _reactionWait, ...state } =
-      player;
+    const {
+      met: _met,
+      boardLinks: _links,
+      reactionWait: _reactionWait,
+      ...state
+    } = player;
     return structuredClone(state);
   }
 
@@ -1316,7 +1448,11 @@ export class SimulationRunner {
   private requestPlayerPause(pending: PlayerPending): void {
     const player = this.playerState;
     if (!player) return;
-    if (player.manualClock && player.mode === "manual" && pending.kind === "decision") {
+    if (
+      player.speed !== undefined &&
+      player.mode === "manual" &&
+      pending.kind === "decision"
+    ) {
       if (pending.reason === "reaction") {
         this.playerState = { ...player, lastReactionAt: pending.since };
       }
@@ -1615,22 +1751,43 @@ export class SimulationRunner {
     }
   }
 
+  /** Game seconds the next step will run the world on, as things stand. A
+   *  start takes no game time, so a step that begins with new commands may
+   *  end sooner than this says; the step after it is paced afresh. */
+  private nextStepGameSeconds(): number {
+    const next = this.tickEngine?.peekNextEventAt();
+    if (!next) return 60;
+    return Math.max(0, diffSeconds(next, this.dgsm.getGameDateTime()));
+  }
+
   private getNextTickDelayMs(): number {
+    // Real-time sync keeps its wall clock; a follow-through or a speed would
+    // break it.
+    if (this.followThrough && !this.config.syncRealTime) {
+      return FOLLOW_THROUGH_TICK_DELAY_MS;
+    }
+    const gameSeconds = this.nextStepGameSeconds();
+    // Speed s: s game minutes per real minute — a game second takes 1/s.
+    const speed = this.playerState?.speed;
+    if (speed && !this.config.syncRealTime) {
+      return Math.max(1, Math.round((gameSeconds * 1000) / speed));
+    }
     if (!this.config.syncRealTime) {
       return Math.max(
         1,
-        this.config.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS
+        Math.round(
+          ((this.config.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS) *
+            gameSeconds) /
+            60
+        )
       );
     }
 
-    const now = Date.now();
     const displayStartTime = this.getPendingDisplayStartTime();
     if (typeof displayStartTime === "number") {
-      return Math.max(1, displayStartTime - now);
+      return Math.max(1, displayStartTime - Date.now());
     }
-
-    const remainder = now % ONE_MINUTE_MS;
-    return remainder === 0 ? ONE_MINUTE_MS : ONE_MINUTE_MS - remainder;
+    return Math.max(1, gameSeconds * 1000);
   }
 
   private clearScheduledTick(): void {
@@ -1646,7 +1803,26 @@ export class SimulationRunner {
       return;
     }
 
+    if (
+      this.followThrough &&
+      !this.shouldPause &&
+      (this.state === "running" || this.state === "initializing")
+    ) {
+      this.endFollowThroughIfDone();
+    }
+
+    // The speed clock is stopped and there is nothing to follow through.
+    if (
+      !this.shouldPause &&
+      this.clockIdle() &&
+      (this.state === "running" || this.state === "initializing")
+    ) {
+      this.shouldPause = true;
+      this.pauseReason = "manual";
+    }
+
     if (this.shouldPause) {
+      this.followThrough = false;
       this.shouldPause = false;
       this.state = "paused";
       const event = this.emitStateChange();
@@ -1665,6 +1841,72 @@ export class SimulationRunner {
     if (this.state === "running") {
       this.scheduleNextTick();
     }
+  }
+
+  /** After a follow-through tick: keep going while the player's action plays
+   *  out and for the response window after it; stop the world for the player
+   *  (`reaction`) the tick something aimed at them lands, setting the speed
+   *  to 0 — someone is talking to them, and a world that ran on at speed
+   *  would talk over their answer; and when nothing came, end the
+   *  follow-through and go back to the player's speed (at 0, stop). */
+  private endFollowThroughIfDone(): void {
+    const player = this.playerState;
+    const manual =
+      player !== null &&
+      player.mode === "manual" &&
+      player.speed !== undefined &&
+      this.dgsm.isNpcAlive(player.characterId);
+    if (!manual) {
+      // Delegated, gone or dead: nothing to stop for; the speed governs.
+      this.followThrough = false;
+      return;
+    }
+    const live = this.livePlayerAction(player.characterId);
+    const now = this.dgsm.getGameDateTime();
+    if (live?.status === "queued") this.followThroughUnstartedSince ??= now;
+    else this.followThroughUnstartedSince = null;
+    const unstartedTooLong =
+      this.followThroughUnstartedSince !== null &&
+      diffSeconds(now, this.followThroughUnstartedSince) >=
+        FOLLOW_THROUGH_MAX_UNSTARTED_SECONDS;
+    if (live) this.followThroughQuietSince = null;
+    else this.followThroughQuietSince ??= now;
+    const verdict = followThroughVerdict({
+      playerId: player.characterId,
+      report: this.lastTickReport,
+      hasLiveAction: live !== undefined,
+      quietSeconds:
+        this.followThroughQuietSince === null
+          ? 0
+          : diffSeconds(now, this.followThroughQuietSince),
+      getAction: (id) => this.tickEngine?.getAction(id),
+    });
+    if (verdict === "hold" && !unstartedTooLong) {
+      return;
+    }
+    this.followThrough = false;
+    // Nothing aimed at them (or a command that never started): back to the
+    // player's speed — the caller stops the world when it is 0.
+    if (verdict !== "answered") return;
+    this.shouldPause = true;
+    this.pauseReason = "reaction";
+    this.playerState = { ...player, speed: 0 };
+  }
+
+  /** The speed clock is on, at 0, with nothing to follow through: the world
+   *  has no reason to tick. */
+  private clockIdle(): boolean {
+    return this.playerState?.speed === 0 && !this.followThrough;
+  }
+
+  /** Inside a player operation, while the world runs: the next tick's delay
+   *  changed (a follow-through began, or a new speed), so the timer waiting
+   *  on the old delay is replaced. A timer that already fired is waiting on
+   *  this operation and runs as soon as it ends. */
+  private rescheduleAfterOp(): void {
+    if (this.intervalId === null) return;
+    this.clearScheduledTick();
+    this.scheduleNextTick();
   }
 
   /**
@@ -1696,7 +1938,6 @@ export class SimulationRunner {
       dgsm: this.dgsm,
       subsystemRegistry,
       scriptedEvents,
-      tickDurationMinutes: 1,
       narrationLanguage: this.language,
       persistedState: this.pendingTickEngineState ?? undefined,
     });
@@ -1740,11 +1981,33 @@ export class SimulationRunner {
     });
 
     this.wireEngineEvents(engine);
+    // The player's waits are events: the follow-through ends, and the
+    // reaction window closes, at a known instant — the world steps to it.
+    engine.addEventSource({
+      name: "player-response-window",
+      nextAt: () => {
+        const quietEnds =
+          this.followThrough && this.followThroughQuietSince !== null
+            ? addSeconds(
+                this.followThroughQuietSince,
+                PLAYER_RESPONSE_WINDOW_SECONDS
+              )
+            : null;
+        const reactionEnds = this.playerState?.reactionWait?.until ?? null;
+        if (quietEnds && reactionEnds)
+          return earlierOf(quietEnds, reactionEnds);
+        return quietEnds ?? reactionEnds;
+      },
+    });
 
     this.tickEngine = engine;
     this.npcController = controller;
     controller.restorePendingDelivery?.(this.pendingDeliveryState);
     this.pendingDeliveryState = undefined;
+    if (this.wakeScheduleState !== undefined) {
+      controller.restoreWakeSchedule?.(this.wakeScheduleState);
+      this.wakeScheduleState = undefined;
+    }
     // Before the first decide(): a character resumed with an empty stream
     // reintroduces the room as if they had just walked in, and their own
     // prompt loses the day they lived.

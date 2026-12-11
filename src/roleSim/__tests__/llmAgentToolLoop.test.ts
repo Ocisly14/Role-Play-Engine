@@ -114,7 +114,7 @@ describe("agent tool loop", () => {
           args: {
             description: "I greet the room.",
             objectRefs: [],
-            proposedDurationTicks: 1,
+            proposedDurationSeconds: 60,
             utterance: "Hi",
           },
         },
@@ -127,9 +127,35 @@ describe("agent tool loop", () => {
       tool: "act",
       description: "I greet the room.",
       objectRefs: [],
-      proposedDurationTicks: 1,
+      proposedDurationSeconds: 60,
       skillId: undefined,
       utterance: "Hi",
+    });
+    expect(generateToolCalls).toHaveBeenCalledTimes(1);
+  });
+
+  it("a say call ends the decision as words alone", async () => {
+    queueTurns(
+      turn([
+        {
+          id: "t1",
+          name: "say",
+          args: {
+            to: ["stranger_a", 7],
+            words: "店里还有人吗？",
+            language: "",
+          },
+        },
+      ])
+    );
+
+    const decision = await makeAgent().decideNext(ctx);
+
+    // Non-string handles are dropped; an empty language is no language.
+    expect(decision).toEqual({
+      tool: "say",
+      to: ["stranger_a"],
+      words: "店里还有人吗？",
     });
     expect(generateToolCalls).toHaveBeenCalledTimes(1);
   });
@@ -178,7 +204,7 @@ describe("agent tool loop", () => {
           args: {
             description: "I press him further.",
             objectRefs: [],
-            proposedDurationTicks: 1,
+            proposedDurationSeconds: 60,
           },
         },
       ])
@@ -209,7 +235,7 @@ describe("agent tool loop", () => {
           args: {
             description: "I keep walking.",
             objectRefs: [],
-            proposedDurationTicks: 1,
+            proposedDurationSeconds: 60,
           },
         },
       ])
@@ -335,7 +361,7 @@ describe("the player character's delegated mode", () => {
           args: {
             description: "I lie down for the night.",
             objectRefs: [],
-            proposedDurationTicks: 5,
+            proposedDurationSeconds: 300,
             sleep,
           },
         },

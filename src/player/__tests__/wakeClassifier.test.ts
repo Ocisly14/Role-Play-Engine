@@ -1,17 +1,17 @@
-import { describe, expect, it } from "vitest";
 import type {
   ActionTransition,
   HearingGrade,
   Occurrence,
   SightGrade,
 } from "@/engine/actions/types.js";
-import { classifyManualWake, type ManualWakeInput } from "../wakeClassifier.js";
+import { describe, expect, it } from "vitest";
+import { type ManualWakeInput, classifyManualWake } from "../wakeClassifier.js";
 
 const PLAYER = "player";
 
 function occ(
   sourceActionIds: string[],
-  [sight, hearing]: [SightGrade, HearingGrade],
+  [sight, hearing]: [SightGrade, HearingGrade]
 ): Occurrence {
   return {
     id: "occ1",
@@ -26,14 +26,14 @@ function occ(
 
 function transition(
   to: ActionTransition["to"],
-  actionId = "own1",
+  actionId = "own1"
 ): ActionTransition {
   return {
     actionId,
     actorId: PLAYER,
     from: "active",
     to,
-    progressDeltaMinutes: 1,
+    progressDeltaSeconds: 60,
   };
 }
 
@@ -57,10 +57,10 @@ describe("classifyManualWake", () => {
           input({
             transitions: [transition(to)],
             hasLiveAction: false,
-          }),
-        ),
+          })
+        )
       ).toEqual({ kind: "pause", reason: "failed" });
-    },
+    }
   );
 
   it.each([
@@ -72,17 +72,17 @@ describe("classifyManualWake", () => {
     (sight, hearing) => {
       expect(
         classifyManualWake(
-          input({ occurrences: [occ(["other9"], [sight, hearing])] }),
-        ),
+          input({ occurrences: [occ(["other9"], [sight, hearing])] })
+        )
       ).toEqual({ kind: "pause", reason: "woken" });
-    },
+    }
   );
 
   it("sourceless occurrences from others do not wake a player with a live action", () => {
     expect(
       classifyManualWake(
-        input({ occurrences: [occ(["other9"], ["glimpse", "faint"])] }),
-      ),
+        input({ occurrences: [occ(["other9"], ["glimpse", "faint"])] })
+      )
     ).toEqual({ kind: "none" });
   });
 
@@ -93,8 +93,8 @@ describe("classifyManualWake", () => {
           occurrences: [occ(["other9"], ["none", "faint"])],
           transitions: [transition("completed")],
           hasLiveAction: false,
-        }),
-      ),
+        })
+      )
     ).toEqual({ kind: "pause", reason: "idle" });
   });
 
@@ -105,14 +105,14 @@ describe("classifyManualWake", () => {
           occurrences: [occ(["own1"], ["clear", "clear"])],
           transitions: [transition("completed")],
           hasLiveAction: false,
-        }),
-      ),
+        })
+      )
     ).toEqual({ kind: "pause", reason: "idle" });
   });
 
   it("feature event with no source actions pauses", () => {
     expect(
-      classifyManualWake(input({ occurrences: [occ([], ["clear", "clear"])] })),
+      classifyManualWake(input({ occurrences: [occ([], ["clear", "clear"])] }))
     ).toEqual({ kind: "pause", reason: "woken" });
   });
 

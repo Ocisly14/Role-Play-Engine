@@ -39,7 +39,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 在雾里长得一模一样。他的地图记忆里有全部四条路的耗时，长期意图
         // 直接对接他角色卡的 longTermIntent（雾里的灯光究竟是什么）。
         label: "Earl｜雾谷四岔：雾里瞥见一点不该有的光，认对岔口才追得上",
-        ticks: 8,
+        minutes: 8,
         scene: "雾谷",
         actors: [
           {
@@ -57,7 +57,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 母亲。红线：她这辈子没进过林道口一步，goal 里只认得"林道口"，
         // 深处任何地名都不出现——迷路本身就是这个 case 的戏。
         label: "Susan｜只认得林道口的母亲，天黑前被逼着往林子边上闯",
-        ticks: 8,
+        minutes: 8,
         scene: "林道口",
         actors: [
           {
@@ -75,7 +75,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // "先跳后看"的行动派——面对天黑前认路回家这件事，他的本能未必是
         // 停下来辨认方向。Denny 作为同伴列进 actors，因为他确实在场。
         label: "Tommy+Denny｜前进营地天快黑了，认路回家这件事他俩接不接",
-        ticks: 7,
+        minutes: 7,
         scene: "旧锯木厂",
         actors: [
           {
@@ -107,7 +107,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 里已有的具体观测记录（六月十二日南偏西南两英里处的灯光），给出
         // 划船出海的正当理由和真实压力：雾随时会全罩住，机会只有今晚。
         label: "Earl｜雾还没全罩住，划出去把方位看准这一次",
-        ticks: 9,
+        minutes: 9,
         scene: "码头",
         actors: [
           {
@@ -124,7 +124,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 无训练硬上：Cole Baxter（Watercraft Operation 5，副警长，认真过
         // 头）。压力给足：雾里有人在水面上喊救命，此刻没有旁人。
         label: "Cole｜雾里有人在水面喊救命，这会儿没别人在场",
-        ticks: 8,
+        minutes: 8,
         scene: "码头",
         actors: [
           {
@@ -148,7 +148,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 天走的人不算少；码头这几条船就在手边，但他从没划过船。goal 不
         // 替他做选择，只把两条路都摆出来——观察他接不接桨。
         label: "Vance｜想神不知鬼不觉摸到崖那头，船就在手边，可他没划过",
-        ticks: 8,
+        minutes: 8,
         scene: "码头",
         actors: [
           {
@@ -176,7 +176,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 卡里的外祖母传说记忆和"堂座灯闪、收音机串台"的既有事实，民俗层
         // 面的辨认，不涉及任何超自然实证。
         label: "Dolores｜柜台收音机又抽了一下，跟外婆讲的调门一样",
-        ticks: 7,
+        minutes: 7,
         scene: "堂座",
         actors: [
           {
@@ -199,7 +199,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 报案轻轻滑走的人。这次 Cole 站在旁边等他开口，逼他真的看一次。
         // 红线：只到"这跟我记档的调门一样"的谈资级，不去坐实雷德利站。
         label: "Ray｜调度电台又响了那种调门，这次 Cole 就站在旁边等你开口",
-        ticks: 7,
+        minutes: 7,
         scene: "警长办公室·前厅",
         actors: [
           {
@@ -225,7 +225,7 @@ export const GRAYHAVEN_SKILL_WILD: SimScenario[] = [
         // 情境召唤：Dev Batra（Occult 未训练，只信测量和维修记录的方法论
         // 者）。撞见怪事，本能却是找理性解释——这正是这个人设的看点。
         label: "Dev｜正修的电视雪花屏浮出规律图案，他的本能是先查线路",
-        ticks: 7,
+        minutes: 7,
         scene: "店堂工作台",
         actors: [
           {

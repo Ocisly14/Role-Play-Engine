@@ -61,8 +61,14 @@ export interface AnchorSubsystem extends SubsystemBase {
    */
   initialState(anchorId: string, ctx: FeatureReadContext): StateChange[];
 
-  /** Called every tick while alive. */
+  /** Called every step while alive, with `ctx.elapsedSeconds` spent. */
   onTick(anchorId: string, ctx: FeatureReadContext): StateChange[];
+
+  /** The next instant this instance's onTick would change something by
+   *  itself — a threshold crossed, a check due. `null`: nothing ahead until
+   *  something else changes the world. Absent: it cannot say, and the world
+   *  steps at least once a minute for it. */
+  nextChangeAt?(anchorId: string, ctx: FeatureReadContext): string | null;
 }
 
 export type Subsystem = AnchorSubsystem;

@@ -8,7 +8,7 @@
       "y": 464,
       "z": 17
     },
-    "setting": "一间狭长的临街大屋,天花板不高,临街一面是整排玻璃窗。窗下一排四人卡座,墨绿人造革靠背[item.bluebird_dining.booths];屋子当中一条长条柜台从店门一直伸到后厨门,前头一溜固定转凳[item.bluebird_dining.lunch_counter]。柜台角落立着一台镀铬咖啡机[item.bluebird_dining.espresso_machine],旁边是一只玻璃点心柜[item.bluebird_dining.pastry_case],柜旁墙上挂着一块小黑板[item.bluebird_dining.menu_board];柜台尽头是一台黄铜面板的机械收银机[item.bluebird_dining.cash_register]。柜台里侧墙上装着一部黑色壁挂电话[item.bluebird_dining.wall_phone],再往上挂着一只圆盘挂钟[item.bluebird_dining.wall_clock]。天花板下吊着两排乳白玻璃灯罩[item.bluebird_dining.ceiling_lights]。门边立着一只木条报纸架[item.bluebird_dining.newspaper_rack]。墙皮和卡座的人造革里浸着经年的咖啡和烤面包味。最里那个角落的卡座看得见整个堂座,看不见街。临街的玻璃门上挂着一块两面木牌[item.bluebird_dining.door_sign],推门出去就是主街[ROAD_main_street];柜台后一扇带小圆窗的弹簧双开门通向后厨[SCN_bluebird_kitchen],一推一放都要咣当两声。",
+    "setting": "一间狭长的临街大屋,天花板不高,临街一面是整排玻璃窗。窗下一排六个四人卡座,墨绿人造革靠背[item.bluebird_dining.booths];屋子当中一条长条柜台从店门一直伸到后厨门,前头一溜固定转凳[item.bluebird_dining.lunch_counter]。柜台靠店门那头有一块带铰链的台板,掀起来才进得了柜台里侧;柜台里侧是一条窄过道,一直通到后厨门,从堂座这边去后厨只能先过台板。柜台角落立着一台镀铬咖啡机[item.bluebird_dining.espresso_machine],旁边是一只玻璃点心柜[item.bluebird_dining.pastry_case],柜旁墙上挂着一块小黑板[item.bluebird_dining.menu_board];柜台尽头是一台黄铜面板的机械收银机[item.bluebird_dining.cash_register]。柜台里侧墙上装着一部黑色壁挂电话[item.bluebird_dining.wall_phone],再往上挂着一只圆盘挂钟[item.bluebird_dining.wall_clock]。天花板下吊着两排乳白玻璃灯罩[item.bluebird_dining.ceiling_lights]。门边立着一只木条报纸架[item.bluebird_dining.newspaper_rack]。墙皮和卡座的人造革里浸着经年的咖啡和烤面包味。最里那个角落的卡座看得见整个堂座,看不见街。临街的玻璃门上挂着一块两面木牌[item.bluebird_dining.door_sign],推门出去就是主街[ROAD_main_street];柜台后一扇带小圆窗的弹簧双开门通向后厨[SCN_bluebird_kitchen],一推一放都要咣当两声。",
     "parentLocationId": "bluebird_diner",
     "indoor": true,
     "references": {
@@ -151,11 +151,18 @@
       "y": 464,
       "z": 17
     },
-    "setting": "后厨窄长,一条钢面备菜台从门口一直伸到墙角[item.bluebird_kitchen.prep_table]。靠墙是一台铸铁六头煤气灶[item.bluebird_kitchen.range],灶边那台老烤箱占了半面墙[item.bluebird_kitchen.old_oven],烤箱上方一整排木格香料架[item.bluebird_kitchen.spice_rack]。对面立着一台白漆立式冷柜[item.bluebird_kitchen.cooler],旁边是一组堆干货的敞口木架[item.bluebird_kitchen.pantry_shelf]。墙下一只老式三格水槽[item.bluebird_kitchen.dish_sink],水槽上方墙上钉着一具干粉灭火器[item.bluebird_kitchen.extinguisher]。通堂座的传菜窗口上方悬着一只铝制挂单转盘[item.bluebird_kitchen.order_wheel],窗口下是一道窄窗台。墙面和油烟罩里浸着经年的油烟和焦糖味。隔着弹簧门和传菜窗口,堂座里的说话声在这里听得清清楚楚。弹簧门通回堂座[SCN_bluebird_dining],门上的小圆窗正好望见柜台;角落一段陡楼梯通向楼上的住处[SCN_bluebird_upstairs],楼梯口的墙上钉着一颗挂东西的钉子。",
+    "setting": "后厨窄长,头顶两根日光灯管[item.bluebird_kitchen.ceiling_lamp],一条钢面备菜台从门口一直伸到墙角[item.bluebird_kitchen.prep_table]。靠墙是一台铸铁六头煤气灶[item.bluebird_kitchen.range],灶边那台老烤箱占了半面墙[item.bluebird_kitchen.old_oven],烤箱上方一整排木格香料架[item.bluebird_kitchen.spice_rack]。对面立着一台白漆立式冷柜[item.bluebird_kitchen.cooler],旁边是一组堆干货的敞口木架[item.bluebird_kitchen.pantry_shelf]。墙下一只老式三格水槽[item.bluebird_kitchen.dish_sink],水槽上方墙上钉着一具干粉灭火器[item.bluebird_kitchen.extinguisher],再往上是一扇高高的磨砂小窗,只透天光,看不见外头。通堂座的传菜窗口上方悬着一只铝制挂单转盘[item.bluebird_kitchen.order_wheel],窗口下是一道窄窗台。墙面和油烟罩里浸着经年的油烟和焦糖味。隔着弹簧门和传菜窗口,堂座里的说话声在这里听得清清楚楚。弹簧门通回堂座[SCN_bluebird_dining],门上的小圆窗正好望见柜台;角落一段陡楼梯通向楼上的住处[SCN_bluebird_upstairs],楼梯口的墙上钉着一颗挂东西的钉子。",
     "parentLocationId": "bluebird_diner",
     "indoor": true,
     "references": {
       "items": [
+        {
+          "id": "item.bluebird_kitchen.ceiling_lamp",
+          "name": "后厨日光灯",
+          "description": "两根并排的日光灯管,罩着一层发黄的油腻塑料灯罩,开灯时要先闪几下才亮稳,白光照得钢面台子发青。",
+          "isLightSource": true,
+          "lightLevel": 3
+        },
         {
           "id": "item.bluebird_kitchen.tart_tray",
           "name": "蛋挞烤模",
@@ -284,11 +291,16 @@
       "y": 461,
       "z": 20
     },
-    "setting": "楼上是一套小住处:一间小客厅连着里屋卧室,窗子朝着主街。窗前一张旧摇椅正对着窗[item.bluebird_upstairs.rocking_chair];客厅当中摆着一张圆桌。一整面墙挂满了相框[item.bluebird_upstairs.photo_wall],相框旁钉着一只小木架。靠墙是一口深色五斗柜[item.bluebird_upstairs.dresser],门后钉着一本挂历[item.bluebird_upstairs.calendar]。里屋一张铁架床[item.bluebird_upstairs.bed],床头一只小床头柜;床脚立着一口深色木衣柜[item.bluebird_upstairs.wardrobe]。楼板不厚,楼下后厨和堂座的动静在这里都听得见,店门的开合声也传得上来。楼梯下去就是后厨[SCN_bluebird_kitchen],炉灶和烤箱的气味会顺着楼梯爬上来。",
+    "setting": "楼上是一套小住处:一间小客厅连着里屋卧室,窗子朝着主街。楼梯顶上没有门,上来就是客厅;客厅和里屋之间隔着一扇薄木门[item.bluebird_upstairs.bedroom_door]。窗前一张旧摇椅正对着窗[item.bluebird_upstairs.rocking_chair];客厅当中摆着一张圆桌。一整面墙挂满了相框[item.bluebird_upstairs.photo_wall],相框旁钉着一只小木架。靠墙是一口深色五斗柜[item.bluebird_upstairs.dresser],门后钉着一本挂历[item.bluebird_upstairs.calendar]。里屋一张铁架床[item.bluebird_upstairs.bed],床头一只小床头柜;床脚立着一口深色木衣柜[item.bluebird_upstairs.wardrobe]。楼板不厚,楼下后厨和堂座的动静在这里都听得见,店门的开合声也传得上来。楼梯下去就是后厨[SCN_bluebird_kitchen],炉灶和烤箱的气味会顺着楼梯爬上来。",
     "parentLocationId": "bluebird_diner",
     "indoor": true,
     "references": {
       "items": [
+        {
+          "id": "item.bluebird_upstairs.bedroom_door",
+          "name": "里屋木门",
+          "description": "一扇刷白漆的薄木门,没有锁,门轴有点松,隔着它说话跟没隔差不多。此刻半开着。"
+        },
         {
           "id": "item.bluebird_upstairs.photo_wall",
           "name": "相片墙",

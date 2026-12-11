@@ -3,9 +3,9 @@ id: athletics
 title: "Athletics"
 description: "Climb, jump, run, throw, ride, and perform other non-swimming physical feats."
 durationGuidance:
-  default: 3
-  range: "1-30"
-  notes: "a single leap, throw, or evasion about 1 min; a wall to climb or a brief mounted maneuver 3-5 min; a technical climb or an endurance ride 15-30 min"
+  default: 20
+  range: "5-1800"
+  notes: "a single leap, throw, or evasion 5-10 s; a wall to climb or a brief mounted maneuver 1-5 min; a technical climb or an endurance ride 15-30 min"
 ---
 
 # Athletics guidance

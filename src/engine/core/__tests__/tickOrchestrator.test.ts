@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DynamicGameStateManager } from "../../../state/DynamicGameState.js";
+import { addSeconds } from "../../../state/gameClock.js";
 import { buildTopology } from "../../../state/topologyTypes.js";
 import type { RoadNode } from "../../../state/topologyTypes.js";
 import type { DynamicScene } from "../../../state/types.js";
@@ -26,7 +27,22 @@ import type { RawTickResolution } from "../../resolution/worldDeltaSchema.js";
 import { finalizeResolution } from "../../resolution/worldDeltaValidator.js";
 import { SubsystemRegistry } from "../../subsystem/registry.js";
 import { CodeToolRegistry } from "../../tools/codeTool.js";
-import { type TickEngine, createTickEngine } from "../tickEngine.js";
+import {
+  type CreateTickEngineOptions,
+  type TickEngine,
+  createTickEngine as createEventEngine,
+} from "../tickEngine.js";
+
+/** These tests were written against a world that steps a minute at a time:
+ *  a test clock keeps every step at most a minute long. */
+function createTickEngine(opts: CreateTickEngineOptions): TickEngine {
+  const engine = createEventEngine(opts);
+  engine.addEventSource({
+    name: "test-clock",
+    nextAt: (now) => addSeconds(now, 60),
+  });
+  return engine;
+}
 import type { CharacterCondition } from "../types.js";
 
 function makeDgsm(
@@ -78,9 +94,17 @@ function makeDgsm(
     getSceneConditions: () => [],
     getConnectionBlockReason: () => undefined,
     getCharactersInScene: () => [],
-    getCharacterPosition: () => ({ type: "scene", sceneId: "SCN_1" }),
+    // npc_2 stands in another room: nobody perceives npc_1's actions
+    // begin, so no onset cuts a step short and these steps run to the
+    // minute the tests are written in. (A perceived onset ends the step a
+    // second later — speechDelivery.integration and occurrenceRouting cover
+    // that.)
+    getCharacterPosition: (id: string) => ({
+      type: "scene",
+      sceneId: id === "npc_2" ? "SCN_2" : "SCN_1",
+    }),
     getCharacterSpot: () => null,
-    resolveLocationId: () => "SCN_1",
+    resolveLocationId: (p: { sceneId?: string }) => p?.sceneId ?? "SCN_1",
     getNpcInventory: () => [],
     getNpcProfile: (id: string) => (alive.has(id) ? npc(id) : npc(id)),
   } as unknown as DynamicGameStateManager;
@@ -111,7 +135,6 @@ function stubResolve(durationTicks = 2) {
       const cite = (actionId: string) => {
         raw.occurrences.push({
           actionIds: [actionId],
-          speech: false,
           perceivers: [
             { characterId: "npc_1", sight: "clear", hearing: "clear" },
           ],
@@ -123,7 +146,7 @@ function stubResolve(durationTicks = 2) {
           if (t.reason === "new_action") {
             raw.starting.push({
               actionId,
-              resolvedDurationTicks: durationTicks,
+              resolvedDurationSeconds: durationTicks * 60,
             });
           } else if (t.reason === "duration_reached") {
             raw.ending.push({ actionId, outcome: "stub done" });
@@ -159,7 +182,6 @@ function makeEngine(
     dgsm,
     scriptedEvents: [],
     subsystemRegistry: new SubsystemRegistry(),
-    tickDurationMinutes: 1,
     codeTools: new CodeToolRegistry(),
     resolveTickFn: resolve.fn,
   });
@@ -174,7 +196,7 @@ function command(overrides: Partial<ActionCommand> = {}): ActionCommand {
     issuedSceneId: "SCN_1",
     description: "I search the desk.",
     objectRefs: [],
-    proposedDurationTicks: 4,
+    proposedDurationSeconds: 240,
     ...overrides,
   };
 }
@@ -206,10 +228,10 @@ describe("action-driven trigger gate", () => {
 
     expect(engine.getAction(receiptActionId(receipt))).toMatchObject({
       status: "active",
-      resolvedDurationTicks: 2,
+      durationSeconds: 120,
       startedAt: "1923-04-02T09:00:00",
       nextWakeAt: "1923-04-02T09:02:00",
-      progressMinutes: 1,
+      progressSeconds: 60,
     });
   });
 
@@ -228,7 +250,7 @@ describe("action-driven trigger gate", () => {
     expect(settlement.tick.tickStartTime).toBe("1923-04-02T09:02:00");
     expect(engine.getAction(receiptActionId(receipt))).toMatchObject({
       status: "completed",
-      progressMinutes: 2,
+      progressSeconds: 120,
     });
 
     await engine.tick(); // nothing left
@@ -257,7 +279,7 @@ describe("action-driven trigger gate", () => {
     expect(engine.getAction(receiptActionId(receipt))).toMatchObject({
       status: "completed",
       startedAt: "1923-04-02T09:00:00",
-      progressMinutes: 1,
+      progressSeconds: 60,
     });
     expect(reports[0].commits).toHaveLength(1);
     expect(reports[0].commits[0].outcome?.elapsedMinutes).toBe(1);
@@ -285,8 +307,40 @@ describe("action-driven trigger gate", () => {
   });
 });
 
+describe("a rejected settlement", () => {
+  it("is retried REQUEUE_DELAY_SECONDS later, not every second", async () => {
+    const { engine, resolve } = makeEngine(makeDgsm(), stubResolve(1));
+    const reports: import("../types.js").TickReport[] = [];
+    engine.on("tickCompleted", (r) => {
+      reports.push(r);
+    });
+    await engine.submitCommand(command());
+    // The start is judged; every settlement after it is refused.
+    const honest = resolve.fn.getMockImplementation();
+    resolve.fn.mockImplementation(async (context) =>
+      context.trigger.triggers.some((t) => t.reason === "new_action")
+        ? // biome-ignore lint/style/noNonNullAssertion: the stub has one
+          honest!(context)
+        : {
+            ok: false as const,
+            failure: "refused",
+            errors: [],
+            codeToolInvocations: [],
+          }
+    );
+    await engine.tick(); // judged 09:00, due and refused at 09:01
+    await engine.tick();
+    await engine.tick();
+    const settlementsAfterFirst = resolve.calls.length;
+    expect(reports[1].gameDateTime >= "1923-04-02T09:02:00").toBe(true);
+    // Two retries in two steps, a minute apart — not one per second.
+    expect(settlementsAfterFirst).toBeLessThanOrEqual(4);
+    expect(reports[2].gameDateTime >= "1923-04-02T09:03:00").toBe(true);
+  });
+});
+
 describe("replacement and interruption", () => {
-  it("a replacing command is judged at its own minute, and the old action is settled as replaced a minute later", async () => {
+  it("the action a new command replaces is closed at the instant it was decided, before the new one starts", async () => {
     const { engine, resolve } = makeEngine(makeDgsm(), stubResolve(3));
     const first = await engine.submitCommand(command());
     await engine.tick(); // c1 active from 09:00, one minute spent
@@ -298,38 +352,156 @@ describe("replacement and interruption", () => {
         replacesActionId: first.actionId,
       })
     );
+    const reports: import("../types.js").TickReport[] = [];
+    engine.on("tickCompleted", (r) => {
+      reports.push(r);
+    });
     await engine.tick();
 
     expect(resolve.fn).toHaveBeenCalledTimes(3);
-    // The start judgement of c2, alone, on the 09:01 world…
-    expect(resolve.calls[1].trigger.triggers.map((t) => t.reason)).toEqual([
-      "new_action",
-    ]);
-    // …then the settlement, which is told c1 was cut short.
-    expect(resolve.calls[2].trigger.triggers.map((t) => t.reason)).toEqual([
+    // The closing of c1 first, at 09:01, spending no time…
+    const closing = resolve.calls[1];
+    expect(closing.trigger.triggers.map((t) => t.reason)).toEqual([
       "replacement",
     ]);
-    expect(engine.getAction(receiptActionId(first))?.status).toBe(
-      "interrupted"
+    expect(closing.tick.tickStartTime).toBe("1923-04-02T09:01:00");
+    expect(closing.tick.durationSeconds).toBe(0);
+    // …then the start judgement of c2, on a world where c1 has ended.
+    const start = resolve.calls[2];
+    expect(start.trigger.triggers.map((t) => t.reason)).toEqual(["new_action"]);
+    expect(start.actions.activeActions.map((a) => a.id)).not.toContain(
+      first.actionId
     );
+    // c1 stopped where its actor left it: the step was not spent on it.
+    expect(engine.getAction(receiptActionId(first))).toMatchObject({
+      status: "interrupted",
+      progressSeconds: 60,
+      lastAdvancedAt: "1923-04-02T09:01:00",
+    });
     const second = engine
       .getActorActions("npc_1")
       .find((a) => a.status === "active");
     expect(second?.command.commandId).toBe("c2");
+    // The report tells the closing before the start.
+    expect(
+      reports[0].transitions.map((t) => [t.actionId, t.to] as const)
+    ).toEqual([
+      [first.actionId, "interrupted"],
+      [second?.id, "active"],
+    ]);
   });
 
-  it("an action whose time is spent this minute is due, not replaced, whatever its actor does next", async () => {
-    const { engine, resolve } = makeEngine(); // duration 2
+  it("a step that closed something ends a second later", async () => {
+    const { engine } = makeEngine(makeDgsm(), stubResolve(3));
     const first = await engine.submitCommand(command());
-    await engine.tick(); // one minute spent
+    await engine.tick(); // 09:01
+    engine.requestInterruption(receiptActionId(first), "stopped");
+    const reports: import("../types.js").TickReport[] = [];
+    engine.on("tickCompleted", (r) => {
+      reports.push(r);
+    });
+    await engine.tick();
+    expect(engine.getAction(receiptActionId(first))).toMatchObject({
+      status: "interrupted",
+      progressSeconds: 60,
+    });
+    // Nobody perceived anything begin: only the closing cut the step short.
+    expect(reports[0].gameDateTime).toBe("1923-04-02T09:01:01");
+  });
+
+  it("an action whose time was already spent when its successor was decided is due, not replaced", async () => {
+    const resolve = stubResolve(1);
+    const real = resolve.fn.getMockImplementation();
+    if (!real) throw new Error("stub has an implementation");
+    let n = 0;
+    resolve.fn.mockImplementation(async (context) => {
+      n += 1;
+      if (n === 2) {
+        // c1's settlement at 09:01 is refused: it stays active, its time
+        // spent, and is asked about again from 09:02.
+        resolve.calls.push(context);
+        return {
+          ok: false as const,
+          failure: "x",
+          errors: [],
+          codeToolInvocations: [],
+        };
+      }
+      return real(context);
+    });
+    const { engine } = makeEngine(makeDgsm(), resolve);
+    const first = await engine.submitCommand(command());
+    await engine.tick(); // 09:01, c1 spent, settlement refused
     await engine.submitCommand(
       command({ commandId: "c2", replacesActionId: first.actionId })
     );
-    await engine.tick(); // second minute spent: c1 is due at 09:02
+    await engine.tick();
 
-    const reasons = resolve.calls[2].trigger.triggers.map((t) => t.reason);
-    expect(reasons).toEqual(["duration_reached"]);
+    const reasons = resolve.calls.flatMap((c) =>
+      c.trigger.triggers
+        .filter((t) => t.actionIds.includes(receiptActionId(first)))
+        .map((t) => t.reason)
+    );
+    expect(reasons).not.toContain("replacement");
+    expect(reasons.at(-1)).toBe("duration_reached");
     expect(engine.getAction(receiptActionId(first))?.status).toBe("completed");
+  });
+
+  it("a refused closing puts the interruption back for the retry, and the successor starts anyway", async () => {
+    const resolve = stubResolve(3);
+    const real = resolve.fn.getMockImplementation();
+    if (!real) throw new Error("stub has an implementation");
+    resolve.fn.mockImplementation(async (context) => {
+      if (
+        context.trigger.triggers.some((t) => t.reason === "replacement") &&
+        context.tick.tickStartTime === "1923-04-02T09:01:00"
+      ) {
+        resolve.calls.push(context);
+        return {
+          ok: false as const,
+          failure: "x",
+          errors: [],
+          codeToolInvocations: [],
+        };
+      }
+      return real(context);
+    });
+    const { engine } = makeEngine(makeDgsm(), resolve);
+    const first = await engine.submitCommand(command());
+    await engine.tick(); // 09:01
+    await engine.submitCommand(
+      command({ commandId: "c2", replacesActionId: first.actionId })
+    );
+    // Closing refused at 09:01; c2 starts regardless; c1 is closed — as
+    // replaced, not dropped — once the retry delay has passed.
+    await engine.tick();
+
+    expect(
+      engine.getActorActions("npc_1").find((a) => a.command.commandId === "c2")
+        ?.status
+    ).toBe("active");
+    expect(engine.getAction(receiptActionId(first))?.status).toBe(
+      "interrupted"
+    );
+    const retried = resolve.calls.filter((c) =>
+      c.trigger.triggers.some((t) => t.reason === "replacement")
+    );
+    expect(retried.map((c) => c.tick.tickStartTime)).toEqual([
+      "1923-04-02T09:01:00",
+      "1923-04-02T09:02:00",
+    ]);
+  });
+
+  it("an interruption waiting to be settled is reported as pending until its closing", async () => {
+    const { engine } = makeEngine(makeDgsm(), stubResolve(3));
+    const first = await engine.submitCommand(command());
+    await engine.tick();
+    const id = receiptActionId(first);
+    expect(engine.isInterruptionPending?.(id)).toBe(false);
+    engine.requestInterruption(id, "stopped");
+    expect(engine.isInterruptionPending?.(id)).toBe(true);
+    await engine.tick();
+    expect(engine.isInterruptionPending?.(id)).toBe(false);
   });
 
   it("a start session that fails leaves nothing for the settlement to address", async () => {
@@ -382,9 +554,10 @@ describe("replacement and interruption", () => {
     await engine.tick(); // active from 09:00, one minute spent, wakes at 09:03
 
     engine.requestInterruption(receiptActionId(receipt), "scripted force-stop");
-    await engine.tick(); // 09:02 — not due yet, but interrupted
+    await engine.tick(); // closed at 09:01 — not due yet, but interrupted
 
     expect(resolve.calls[1].trigger.triggers[0].reason).toBe("interrupted");
+    expect(resolve.calls[1].tick.tickStartTime).toBe("1923-04-02T09:01:00");
     expect(engine.getAction(receiptActionId(receipt))?.status).toBe(
       "interrupted"
     );
@@ -524,7 +697,6 @@ describe("persistence", () => {
       dgsm: dgsm2,
       scriptedEvents: [],
       subsystemRegistry: new SubsystemRegistry(),
-      tickDurationMinutes: 1,
       codeTools: new CodeToolRegistry(),
       resolveTickFn: resolve2.fn,
       persistedState: snapshot,
@@ -550,7 +722,6 @@ describe("persistence", () => {
         dgsm: makeDgsm(),
         scriptedEvents: [],
         subsystemRegistry: new SubsystemRegistry(),
-        tickDurationMinutes: 1,
         codeTools: new CodeToolRegistry(),
         persistedState: {
           actionSchemaVersion: ACTION_SCHEMA_VERSION - 1,
@@ -612,7 +783,7 @@ describe("a route that does not join up", () => {
           if (t.reason === "new_action") {
             raw.starting?.push({
               actionId,
-              resolvedDurationTicks: 10,
+              resolvedDurationSeconds: 600,
               movement: { route: ["SCN_TRAILHEAD"] },
             });
           }
@@ -713,11 +884,12 @@ function makeRoadDgsm(position = 0.1) {
         scenes as unknown as Map<string, DynamicScene>,
         roads as unknown as Map<string, RoadNode>
       ),
-    // Walking back to J_A.
-    getCharacterPosition: () => ({
+    // Walking back to J_A; npc_2 is far down the street, out of sight of
+    // the walk's start (see makeDgsm).
+    getCharacterPosition: (id: string) => ({
       type: "road",
       roadId: "R_MAIN",
-      position,
+      position: id === "npc_2" ? 0.95 : position,
     }),
     setCharacterPosition: () => undefined,
     getBlockedConnections: () => new Map<string, string>(),
@@ -740,7 +912,7 @@ function stubResolveWithWalk(opts: { check?: boolean } = {}) {
         if (t.reason === "new_action") {
           raw.starting?.push({
             actionId,
-            resolvedDurationTicks: 4,
+            resolvedDurationSeconds: 240,
             movement: { route: ["J_A"] },
             ...(opts.check ? { check: { requiredLevel: "regular" } } : {}),
           });
@@ -773,7 +945,7 @@ describe("a walk that starts partway along a road", () => {
   // or ends between the endpoints costs a FRACTIONAL number of minutes:
   // |0 - 0.1| * 15 = 1.5. The movement runtime handles that correctly — it
   // advances one minute per tick and clamps progress at 1, so the leg simply
-  // takes 2 ticks. `resolvedDurationTicks` agreed (ceil(1.5) = 2). Only
+  // takes 2 ticks. `durationSeconds` is the route's own 90 seconds. Only
   // `nextWakeAt` disagreed, being handed the raw 1.5, and the clock refused
   // it. The two numbers describe the same thing and must not diverge.
   it("does not hand the clock a fractional minute", async () => {
@@ -797,21 +969,36 @@ describe("a walk that starts partway along a road", () => {
     await engine.tick();
 
     const started = reports[0].transitions.find((t) => t.to === "active");
-    expect(started?.resolvedDurationTicks).toBe(2); // ceil(1.5 / 1)
-    // The clock is at 09:00 when the action starts, plus its own 2 ticks.
-    expect(started?.nextWakeAt).toBe("1923-04-02T09:02:00");
+    expect(started?.durationSeconds).toBe(90); // 1.5 minutes
+    // The clock is at 09:00 when the action starts, plus its own 90 seconds.
+    expect(started?.nextWakeAt).toBe("1923-04-02T09:01:30");
   });
 
-  it("takes the first step in the tick the route is judged, so a one-minute walk ends a minute after it was decided", async () => {
+  it("words carried on a walk are said on arrival, not as it sets off", async () => {
+    const { engine } = makeEngine(makeRoadDgsm(), stubResolveWithWalk());
+    await engine.submitCommand(
+      command({
+        description: "我沿主街往回走到北口，到了喊他一声。",
+        utterance: "我回来了！",
+      })
+    );
+    await engine.tick();
+    const action = engine.getAction("action_c1");
+    // The walk's own 90 seconds clock the words, and nobody waits on them.
+    expect(action?.speechDueAt).toBe("1923-04-02T09:01:30");
+    expect(action?.wordsOnly).toBe(false);
+  });
+
+  it("takes the first step in the step the route is judged, so a short walk ends when its own seconds are spent", async () => {
     const positions: unknown[] = [];
     const dgsm = makeRoadDgsm();
     // Standing right next to J_A: the whole walk is one step.
     (
-      dgsm as unknown as { getCharacterPosition: () => unknown }
-    ).getCharacterPosition = () => ({
+      dgsm as unknown as { getCharacterPosition: (id?: string) => unknown }
+    ).getCharacterPosition = (id?: string) => ({
       type: "road",
       roadId: "R_MAIN",
-      position: 0.05,
+      position: id === "npc_2" ? 0.95 : 0.05,
     });
     (
       dgsm as unknown as {
@@ -830,15 +1017,17 @@ describe("a walk that starts partway along a road", () => {
     );
     await engine.tick();
 
-    // Judged on 09:00, stepped and settled on 09:01.
+    // Judged at 09:00:00, stepped and settled at 09:00:45 — the walk's own
+    // forty-five seconds (0.05 of a fifteen-minute street).
     expect(resolve.fn).toHaveBeenCalledTimes(2);
+    expect(reports[0].gameDateTime).toBe("1923-04-02T09:00:45");
     expect(
       reports[0].stateChanges.some((c) => c.kind === "character.position")
     ).toBe(true);
     expect(engine.getAction(receiptActionId(receipt))).toMatchObject({
       status: "completed",
       startedAt: "1923-04-02T09:00:00",
-      progressMinutes: 1,
+      progressSeconds: 45,
     });
     expect(positions.length).toBeGreaterThan(0);
   });
@@ -900,9 +1089,13 @@ describe("a plain arrival closes in code (ENGINE_ARRIVAL_SKIP)", () => {
 
   it("a walk that carries an utterance is still settled by the Engine", async () => {
     vi.stubEnv("ENGINE_ARRIVAL_SKIP", "on");
-    const { resolve, id } = await walkOneTick({
+    const { engine, resolve, id } = await walkOneTick({
       overrides: { utterance: "到了。" },
     });
+    // The words land a second in, a step of their own; the arrival after.
+    for (let i = 0; i < 5 && resolve.fn.mock.calls.length < 2; i++) {
+      await engine.tick();
+    }
     expect(resolve.fn).toHaveBeenCalledTimes(2);
     expect(
       resolve.calls[1].trigger.triggers.flatMap((t) => t.actionIds)
@@ -966,7 +1159,7 @@ describe("conditions reach the dice", () => {
           if (t.reason === "new_action") {
             raw.starting?.push({
               actionId,
-              resolvedDurationTicks: 1,
+              resolvedDurationSeconds: 60,
               check: { requiredLevel: "regular" },
             });
           }
@@ -999,7 +1192,6 @@ describe("conditions reach the dice", () => {
       dgsm,
       scriptedEvents: [],
       subsystemRegistry: new SubsystemRegistry(),
-      tickDurationMinutes: 1,
       codeTools: new CodeToolRegistry(),
       resolveTickFn: resolve.fn,
       persistedState: {
@@ -1017,8 +1209,8 @@ describe("conditions reach the dice", () => {
             submittedAt: "1923-04-02T09:00:00",
             startedAt: "1923-04-02T09:00:00",
             nextWakeAt: "1923-04-02T09:01:00",
-            progressMinutes: 0,
-            resolvedDurationTicks: 1,
+            progressSeconds: 0,
+            durationSeconds: 60,
             check: { skillId: "Social", requiredLevel: "regular" },
           },
         ],

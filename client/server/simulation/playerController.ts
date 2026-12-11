@@ -3,6 +3,10 @@ import type { NpcMemoryType } from "@prisma/client";
 import type { Request, Response } from "express";
 import { PlayerBoardError } from "../../../src/player/playerBoard.js";
 import type { PlayerInput } from "../../../src/player/playerCommands.js";
+import {
+  PLAYER_SPEEDS,
+  isPlayerSpeed,
+} from "../../../src/player/playerState.js";
 import { getPrismaClient } from "../../../src/shared/agents/memory/database/prismaClient.js";
 import type { SimulationRunner } from "../../../src/simulation/SimulationRunner.js";
 import { requireSimulationOwnership } from "./ownership.js";
@@ -262,6 +266,14 @@ export const setMode = mutation("setMode", (runner, req) => {
     throw new BadRequest('mode must be "manual" or "delegated"');
   }
   return runner.setPlayerMode(mode);
+});
+
+export const setSpeed = mutation("setSpeed", (runner, req) => {
+  const speed = (req.body as Record<string, unknown> | undefined)?.speed;
+  if (!isPlayerSpeed(speed)) {
+    throw new BadRequest(`speed must be one of ${PLAYER_SPEEDS.join(", ")}`);
+  }
+  return runner.setPlayerSpeed(speed);
 });
 
 export const editMemory = mutation("editMemory", (runner, req) =>

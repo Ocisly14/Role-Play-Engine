@@ -19,7 +19,7 @@ function context(): EngineResolutionContext {
     issuedSceneId: "SCN_hall",
     description: "I count the till.",
     objectRefs: [],
-    proposedDurationTicks: 2,
+    proposedDurationSeconds: 120,
   };
   return {
     state: {
@@ -46,7 +46,7 @@ function context(): EngineResolutionContext {
     actions: {
       newCommands: [command],
       activeActions: [
-        { id: "action_c1", command, status: "active", progressMinutes: 2 },
+        { id: "action_c1", command, status: "active", progressSeconds: 120 },
       ],
     },
     trigger: {

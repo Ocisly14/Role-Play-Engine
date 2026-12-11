@@ -3,9 +3,9 @@ id: land_vehicle_operation
 title: "Land Vehicle Operation"
 description: "Drive cars, motorcycles, trucks, and heavy land machinery."
 durationGuidance:
-  default: 5
-  range: "1-30"
-  notes: "a single tense maneuver or lift 1-3 min; a pursuit, evasion, or sustained operation 5-15 min; a long haul or a complex excavation run 20-30 min"
+  default: 300
+  range: "10-1800"
+  notes: "a single tense maneuver or lift 10 s-3 min; a pursuit, evasion, or sustained operation 5-15 min; a long haul or a complex excavation run 20-30 min"
 ---
 
 # Land Vehicle Operation guidance

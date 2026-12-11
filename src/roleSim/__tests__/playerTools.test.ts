@@ -23,9 +23,10 @@ describe("NPC tools and prompt are untouched", () => {
     expect(SYSTEM_PROMPT).not.toContain("askFriend");
   });
 
-  it("AGENT_TOOLS is still act, continue, writeMemory", () => {
+  it("AGENT_TOOLS is act, say, continue, writeMemory", () => {
     expect(AGENT_TOOLS.map((t) => t.name)).toEqual([
       "act",
+      "say",
       "continue",
       "writeMemory",
     ]);
@@ -41,12 +42,13 @@ describe("player tools", () => {
   it("delegated: the NPC set with the player's act, plus askFriend last", () => {
     expect(PLAYER_DELEGATED_TOOLS.map((t) => t.name)).toEqual([
       "act",
+      "say",
       "continue",
       "writeMemory",
       "askFriend",
     ]);
     expect(PLAYER_DELEGATED_TOOLS[0]).toBe(playerActTool);
-    expect(PLAYER_DELEGATED_TOOLS[3]).toBe(askFriendTool);
+    expect(PLAYER_DELEGATED_TOOLS[4]).toBe(askFriendTool);
   });
 
   it("the player's act is still named act and carries a boolean sleep", () => {

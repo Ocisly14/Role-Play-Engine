@@ -7,15 +7,15 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { getModelSettings } from "../src/models/generator.js";
+import { getAdapter } from "../src/models/providers/index.js";
+import type { ContentPart } from "../src/models/providers/types.js";
+import { ModelClass } from "../src/models/types.js";
+import type { ModelProviderName } from "../src/models/types.js";
 import {
   RENDERER_SYSTEM_PROMPT,
   formatObservedAction,
 } from "../src/roleSim/renderer/llmRenderer.js";
-import { getAdapter } from "../src/models/providers/index.js";
-import type { ContentPart } from "../src/models/providers/types.js";
-import { getModelSettings } from "../src/models/generator.js";
-import { ModelClass } from "../src/models/types.js";
-import type { ModelProviderName } from "../src/models/types.js";
 
 const source = "logs/prompts-tlou2_deepseek_10tick_20260905_split";
 const output = `logs/pending-action-perception-${Date.now()}`;
@@ -48,7 +48,10 @@ async function replay(file: string) {
   for (const part of content) {
     if (part.kind !== "text") continue;
     // Keep old outcome/history as an explicit conflicting-input stress case.
-    part.text = part.text.replace("Result (objective; render as what the viewpoint experiences):", "Result (actor outcome; render supported evidence within current state and speech timing):");
+    part.text = part.text.replace(
+      "Result (objective; render as what the viewpoint experiences):",
+      "Result (actor outcome; render supported evidence within current state and speech timing):"
+    );
     let characterId: string | undefined;
     part.text = part.text
       .split("\n")
@@ -87,8 +90,8 @@ async function replay(file: string) {
           kind: "ongoing",
           description: action.command.description,
           startedAt: action.startedAt,
-          progressMinutes: action.progressMinutes,
-          resolvedDurationTicks: action.resolvedDurationTicks,
+          progressSeconds: action.progressSeconds,
+          durationSeconds: action.durationSeconds,
           ...(action.command.utterance?.trim()
             ? { utterancePending: true as const }
             : {}),
@@ -101,7 +104,9 @@ async function replay(file: string) {
     modelName: trace.modelName,
     system: [{ text: RENDERER_SYSTEM_PROMPT, cacheControl: true }],
     content,
-    maxOutputTokens: getModelSettings(trace.provider as ModelProviderName, ModelClass.MEDIUM)?.maxOutputTokens ?? 8192,
+    maxOutputTokens:
+      getModelSettings(trace.provider as ModelProviderName, ModelClass.MEDIUM)
+        ?.maxOutputTokens ?? 8192,
   };
   writeFileSync(
     path.join(output, file.replace(".json", ".request.json")),

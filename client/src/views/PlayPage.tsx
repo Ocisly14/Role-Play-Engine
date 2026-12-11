@@ -8,15 +8,19 @@ import { RelationshipBoard } from "../components/play/RelationshipBoard";
 import {
   type LabelLookup,
   formatGameTime,
+  formatSpan,
+  interpolateClock,
 } from "../components/play/playConstants";
 import {
   type SimulationEvent,
   useSimulationWebSocket,
 } from "../hooks/useSimulationWebSocket";
 import {
+  PLAYER_SPEEDS,
   PlayerApiError,
   type PlayerInput,
   type PlayerMode,
+  type PlayerSpeed,
   type PlayerView,
   answerPlayer,
   continuePlayer,
@@ -30,6 +34,7 @@ import {
   sendPlayerAdvice,
   sendPlayerCommand,
   setPlayerMode,
+  setPlayerSpeed,
   unlinkBoardPeople,
 } from "../services/playerApi";
 import {
@@ -78,6 +83,10 @@ export default function PlayPage() {
   // a newer mutation result).
   const playerSeq = useRef(0);
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>();
+  /** When `status` was last read (real ms), for moving the clock between
+   *  steps; and a ticking "now" that re-renders it while it moves. */
+  const statusReadAt = useRef(Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const refreshPlayer = useCallback(async () => {
     if (!sessionId) return;
@@ -97,7 +106,9 @@ export default function PlayPage() {
   const refreshStatus = useCallback(async () => {
     if (!sessionId) return;
     try {
-      setStatus(await fetchStatus(sessionId));
+      const next = await fetchStatus(sessionId);
+      statusReadAt.current = Date.now();
+      setStatus(next);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -148,13 +159,23 @@ export default function PlayPage() {
   const onEvent = useCallback(
     (event: SimulationEvent) => {
       if (event.gameDateTime) {
-        setStatus((prev) =>
-          prev && event.gameDateTime > prev.currentDateTime
-            ? { ...prev, currentDateTime: event.gameDateTime }
-            : prev
-        );
+        setStatus((prev) => {
+          if (!prev || !(event.gameDateTime > prev.currentDateTime)) {
+            return prev;
+          }
+          statusReadAt.current = Date.now();
+          // The next step's instant is stale until the status is read again.
+          return {
+            ...prev,
+            currentDateTime: event.gameDateTime,
+            nextEventAt: undefined,
+          };
+        });
       }
-      if (REFRESH_EVENTS.has(event.type)) scheduleRefresh();
+      // A step: read when the one after it runs to.
+      if (event.gameDateTime || REFRESH_EVENTS.has(event.type)) {
+        scheduleRefresh();
+      }
     },
     [scheduleRefresh]
   );
@@ -167,10 +188,27 @@ export default function PlayPage() {
     onDisconnected,
   });
 
+  // Move the clock between steps while the world runs at a speed.
+  const clockMoves =
+    status?.state === "running" &&
+    !status.followingThrough &&
+    !!status.speed &&
+    !!status.nextEventAt;
+  useEffect(() => {
+    if (!clockMoves) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [clockMoves]);
+
   const entered = useRef<string | null>(null);
   const [pausing, setPausing] = useState(false);
-  const canEnter = Boolean(player?.alive && player.state.mode === "manual" &&
-    status && status.state !== "stopped" && status.state !== "completed");
+  const canEnter = Boolean(
+    player?.alive &&
+      player.state.mode === "manual" &&
+      status &&
+      status.state !== "stopped" &&
+      status.state !== "completed"
+  );
   useEffect(() => {
     if (!canEnter) {
       entered.current = null;
@@ -239,16 +277,14 @@ export default function PlayPage() {
     }
   }
 
-  const onPlay = () => {
-    if (player?.state.mode === "manual" && player.state.manualClock) {
-      return mutate(() => continuePlayer(sessionId));
-    }
-    return control(() =>
+  // ▶ / pause: only before the speed clock is on (no player yet, or one
+  // that has not opened the play page in manual mode).
+  const onPlay = () =>
+    control(() =>
       status && status.ticksExecuted === 0
         ? startSimulation(sessionId)
         : resumeSimulation(sessionId)
     );
-  };
   const onPause = async () => {
     setPausing(true);
     try {
@@ -257,6 +293,8 @@ export default function PlayPage() {
       setPausing(false);
     }
   };
+  const onSpeed = (speed: PlayerSpeed) =>
+    void mutate(() => setPlayerSpeed(sessionId, speed));
   const onCommand = (input: PlayerInput) =>
     mutate(() => sendPlayerCommand(sessionId, input), true);
   const onMode = (mode: PlayerMode) =>
@@ -273,13 +311,17 @@ export default function PlayPage() {
   const running =
     status?.state === "running" || status?.state === "initializing";
   const ended = status?.state === "stopped" || status?.state === "completed";
+  const followingThrough = player?.followingThrough === true;
   const pending = player?.state.pending ?? null;
   const dead = player !== null && (!player.alive || pending?.kind === "dead");
   const mode = player?.state.mode ?? "manual";
 
-  const readyToSubmit = status?.state === "paused" && player?.paused &&
-    !!player.state.manualClock && !pausing;
-  const composing = mode === "manual" && !ended && (pausing || readyToSubmit);
+  // The speed clock: the world waits for the player unless a speed is set,
+  // and an act may be sent at any time — it starts at the next minute.
+  const speed = player?.state.speed;
+  const speedClock = speed !== undefined;
+  const readyToSubmit = speedClock && !ended && !dead;
+  const composing = mode === "manual" && readyToSubmit;
 
   return (
     <div className="fixed inset-0 flex flex-col bg-gray-100 text-gray-800">
@@ -289,39 +331,83 @@ export default function PlayPage() {
           ← 游戏列表
         </Link>
         <div className="font-mono text-lg">
-          {formatGameTime(status?.currentDateTime)}
+          {formatGameTime(
+            status
+              ? interpolateClock(status, nowMs - statusReadAt.current)
+              : undefined
+          )}
         </div>
         <span
           className={`text-xs px-2 py-0.5 rounded ${
             running ? "bg-green-600" : ended ? "bg-gray-500" : "bg-amber-600"
           }`}
         >
-          {status ? STATE_TEXT[status.state] : "…"}
+          {!status
+            ? "…"
+            : speedClock && status.state === "paused"
+              ? "时间静止"
+              : STATE_TEXT[status.state]}
         </span>
+        {running && followingThrough && (
+          <span className="text-xs text-green-200" role="status">
+            快进中，等待世界回应…
+          </span>
+        )}
         <span
           className={`text-xs ${connected ? "text-green-300" : "text-red-300"}`}
           title="实时连接"
         >
           {connected ? "● 已连接" : "○ 未连接"}
         </span>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={busy || running || ended || !status}
-            onClick={() => void onPlay()}
-            className="px-3 py-1 rounded bg-green-600 text-sm hover:bg-green-700 disabled:opacity-40"
+        {speedClock ? (
+          <div
+            className="flex rounded overflow-hidden border border-gray-500"
+            role="radiogroup"
+            aria-label="时间流速"
           >
-            ▶ {status && status.ticksExecuted === 0 ? "开始" : "继续"}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !running}
-            onClick={() => void onPause()}
-            className="px-3 py-1 rounded bg-amber-600 text-sm hover:bg-amber-700 disabled:opacity-40"
-          >
-            {pausing ? "正在结算这一轮…" : player?.state.mode === "manual" ? "暂停并写行动" : "暂停"}
-          </button>
-        </div>
+            {PLAYER_SPEEDS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="radio"
+                aria-checked={speed === s}
+                disabled={busy || ended || dead || speed === s}
+                onClick={() => onSpeed(s)}
+                title={
+                  s === 0
+                    ? "时间只在你行动后前进"
+                    : `无人行动时，每 ${60 / s} 秒走一分钟`
+                }
+                className={`px-3 py-1 text-sm ${
+                  speed === s
+                    ? "bg-green-600 text-white"
+                    : "bg-gray-700 text-gray-300 hover:bg-gray-600"
+                }`}
+              >
+                {s === 0 ? "⏸ 停" : `${s}×`}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy || running || ended || !status}
+              onClick={() => void onPlay()}
+              className="px-3 py-1 rounded bg-green-600 text-sm hover:bg-green-700 disabled:opacity-40"
+            >
+              ▶ {status && status.ticksExecuted === 0 ? "开始" : "继续"}
+            </button>
+            <button
+              type="button"
+              disabled={busy || !running}
+              onClick={() => void onPause()}
+              className="px-3 py-1 rounded bg-amber-600 text-sm hover:bg-amber-700 disabled:opacity-40"
+            >
+              {pausing ? "正在结算这一轮…" : "暂停"}
+            </button>
+          </div>
+        )}
         {player && (
           <div className="flex rounded overflow-hidden border border-gray-500 ml-auto">
             {(["manual", "delegated"] as const).map((m) => (
@@ -414,11 +500,10 @@ export default function PlayPage() {
                 <>
                   {player.currentAction.description}
                   <span className="ml-2 text-xs text-gray-400">
-                    已进行 {player.currentAction.progressMinutes}
-                    {player.currentAction.resolvedDurationTicks !== undefined
-                      ? ` / ${player.currentAction.resolvedDurationTicks}`
-                      : ""}{" "}
-                    分钟
+                    已进行 {formatSpan(player.currentAction.progressSeconds)}
+                    {player.currentAction.durationSeconds !== undefined
+                      ? ` / ${formatSpan(player.currentAction.durationSeconds)}`
+                      : ""}
                   </span>
                 </>
               ) : player.awaitingReaction ? (
@@ -430,7 +515,10 @@ export default function PlayPage() {
               )}
             </div>
 
-            <div hidden={mode === "manual" && !dead && !pending && !composing} className="max-h-[45vh] overflow-y-auto space-y-3 bg-white rounded shadow p-3">
+            <div
+              hidden={mode === "manual" && !dead && !pending && !composing}
+              className="max-h-[45vh] overflow-y-auto space-y-3 bg-white rounded shadow p-3"
+            >
               {dead ? (
                 <PendingBanner
                   pending={
@@ -462,7 +550,7 @@ export default function PlayPage() {
                         playerId={player.state.characterId}
                         options={options}
                         skillValues={player.skillValues ?? {}}
-                        busy={busy && !pausing}
+                        busy={busy}
                         canSubmit={!!readyToSubmit}
                         labelOf={labelOf}
                         refusal={refusal}

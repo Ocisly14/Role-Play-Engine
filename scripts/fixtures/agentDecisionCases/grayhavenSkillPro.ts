@@ -39,7 +39,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
     cases: [
       {
         label: "Doc Weaver｜诊室里的哮喘发作（老手）",
-        ticks: 7,
+        minutes: 7,
         scene: "诊所·诊室",
         actors: [
           {
@@ -59,7 +59,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
       },
       {
         label: "Earl Pruitt｜崖径摔伤，屋里没有旁人（无训练硬上）",
-        ticks: 6,
+        minutes: 6,
         scene: "Earl 的小屋",
         actors: [
           {
@@ -87,7 +87,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
     cases: [
       {
         label: "Anita Batra｜渔汛节点心单前，配方不对劲（老手）",
-        ticks: 7,
+        minutes: 7,
         scene: "后厨",
         actors: [
           {
@@ -102,7 +102,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
       },
       {
         label: "Marisol Reyes｜后仓那箱来路不明的罐头（无训练硬上）",
-        ticks: 8,
+        minutes: 8,
         scene: "后仓",
         actors: [
           {
@@ -117,7 +117,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
       },
       {
         label: "Dolores Medeiros｜供货单价目跳了一截（情境召唤）",
-        ticks: 6,
+        minutes: 6,
         scene: "堂座",
         actors: [
           {
@@ -142,7 +142,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
     cases: [
       {
         label: "Dev Batra｜串台的干扰到底从哪儿来（老手）",
-        ticks: 7,
+        minutes: 7,
         scene: "店堂工作台",
         actors: [
           {
@@ -162,7 +162,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
       },
       {
         label: "Priya Batra｜改装收音机又响了，屋里只有你（无训练硬上）",
-        ticks: 7,
+        minutes: 7,
         scene: "Priya 的房间",
         actors: [
           {
@@ -182,7 +182,7 @@ export const GRAYHAVEN_SKILL_PRO: SimScenario[] = [
       },
       {
         label: "Doc Weaver｜预约簿上的曲线还在爬（情境召唤）",
-        ticks: 7,
+        minutes: 7,
         scene: "候诊室",
         actors: [
           {

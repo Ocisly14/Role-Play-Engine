@@ -335,6 +335,15 @@ placement now that macro locations are gone:
   the world has moved on, and the Engine narrates it as untreated tick after
   tick while characters dress it again and again. Keep `appearance` for what
   stays true of the body — build, hair, clothing, old scars.
+- `epithet` (optional): what a stranger calls them at first sight — a few
+  words of what anyone can see, e.g. `"银发盘髻的老妇人"`. Never their name,
+  their job (unless their clothes show it), or anything out of plain view.
+  Code uses it wherever an unknown person must be named in text: the
+  player's mention list, a say command's description ("我对银发盘髻的老妇人说话。"),
+  a relationship memory's label. Without it the first clause of
+  `appearance` stands in, so write `appearance` with what is seen first.
+  In play the Engine rewrites the epithet whenever it rewrites the
+  appearance, and a condition can name them for as long as it lasts.
 - `memory[]`: authored memories, `map` type included — geographic knowledge
   is written per profile in the character's own voice. Nothing geographic is
   generated at bootstrap; a place absent from a character's memories does not

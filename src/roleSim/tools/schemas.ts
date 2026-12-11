@@ -16,6 +16,7 @@
 import { SKILL_CATALOG } from "../../engine/rules/skillCatalog.js";
 import type { ToolSpec } from "../../models/providers/types.js";
 import { askFriendTool } from "./askFriend.js";
+import { sayTool } from "./say.js";
 import { SLEEP_FIELD_DESCRIPTION } from "./sleepField.js";
 
 /** Types the character may write. `summary` is system-authored (end-of-day
@@ -35,14 +36,14 @@ export const actTool: ToolSpec = {
   // `skillId`/`language`/`utterance` with `""` rather than leave them out.
   noGrammar: true,
   description:
-    "Declare ONE atomic action with one immediate objective and an independently settleable result (intent only; the engine decides outcomes and duration). Submit only the next action, not a sequence or a plan for the engine to split. A single action may span several ticks. Terminates this decision. See the act section for granularity rules.",
+    "Declare ONE atomic action with one immediate objective and an independently settleable result (intent only; the engine decides outcomes and duration). Submit only the next action, not a sequence or a plan for the engine to split. A single action may last seconds, minutes or days. Terminates this decision. See the act section for granularity rules.",
   inputSchema: {
     type: "object",
     properties: {
       description: {
         type: "string",
         description:
-          "One or two in-character sentences for ONE immediate action and how you attempt it, never its outcome. Separate independently completable tasks: thanking someone, making a bed and keeping watch are separate acts chosen as each preceding action ends. Incidental posture and an accompanying remark do not require separate hand-motion acts.",
+          "One or two in-character sentences for ONE immediate action and how you attempt it, never its outcome. Separate independently completable tasks: thanking someone, making a bed and keeping watch are separate acts chosen as each preceding action ends. Incidental posture does not require separate hand-motion acts. Words alone are `say`, not act.",
       },
       objectRefs: {
         type: "array",
@@ -64,11 +65,11 @@ export const actTool: ToolSpec = {
           additionalProperties: false,
         },
       },
-      proposedDurationTicks: {
+      proposedDurationSeconds: {
         type: "integer",
-        minimum: 1,
+        minimum: 5,
         description:
-          "Ticks (1 tick = 1 in-world minute) for THIS single action, not a sequence of future tasks. Atomic does not mean one tick — a night's sleep is 480, a long journey or a stay can run to days, up to 10080 (seven days). Your estimate only; the engine sets the authoritative duration.",
+          "Seconds of in-world time for THIS single action, not a sequence of future tasks — be honest at the scale of seconds: standing up and straightening a coat is about 10, setting a cup on the counter 5, dressing a wound 300, a night's sleep 28800. A long journey or a stay can run to days, up to 604800 (seven days). Your estimate only; the engine sets the authoritative duration.",
       },
       skillId: {
         // Enumerated rather than free text, for two reasons found in one run
@@ -89,10 +90,10 @@ export const actTool: ToolSpec = {
       utterance: {
         type: "string",
         description:
-          "Optional: exact words intended for delivery at the END of this same action. If they must be heard before subsequent work, submit speech as a separate short act first. Do not attach an immediate announcement to a long watch. Omit when silent; description alone delivers no words.",
+          "Optional: exact words said as THIS action is done — heard at its END. Words with nothing done are `say`; words that must come before the work are `say` first. Omit when silent; description alone delivers no words.",
       },
     },
-    required: ["description", "objectRefs", "proposedDurationTicks"],
+    required: ["description", "objectRefs", "proposedDurationSeconds"],
     additionalProperties: false,
   },
 };
@@ -162,7 +163,12 @@ export const writeMemoryTool: ToolSpec = {
 
 /** Order is stable: tool definitions render ahead of the system prompt, so a
  *  reordering would invalidate the cached prefix on every call. */
-export const AGENT_TOOLS: ToolSpec[] = [actTool, continueTool, writeMemoryTool];
+export const AGENT_TOOLS: ToolSpec[] = [
+  actTool,
+  sayTool,
+  continueTool,
+  writeMemoryTool,
+];
 
 const replyField = {
   type: "string",
@@ -197,6 +203,7 @@ export const playerActTool: ToolSpec = (() => {
  *  the same cache reason as AGENT_TOOLS. */
 export const PLAYER_DELEGATED_TOOLS: ToolSpec[] = [
   playerActTool,
+  sayTool,
   continueTool,
   writeMemoryTool,
   askFriendTool,
